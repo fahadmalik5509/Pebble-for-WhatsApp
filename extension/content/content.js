@@ -553,12 +553,14 @@
   // A pending arm is only refreshed when it is more than 250 ms stale, so the
   // deadline never drifts more than 250 ms early.
   let lastArm = 0;
-  function resetIdle() {    const now = performance.now();
+  function resetIdle() {
+    // Disabled idle needs no clock read, no bookkeeping and no timer churn;
+    // both disable paths (applyPrefs, applyPanic) clear a pending arm first.
+    if (!prefs.on || prefs.idleTimeoutSec === 0 || panic) return;
+    const now = performance.now();
     if (idleTimer && now - lastArm < 250) return;
     lastArm = now;
     clearTimeout(idleTimer);
-    idleTimer = null;
-    if (!prefs.on || prefs.idleTimeoutSec === 0 || panic) return;
     idleTimer = setTimeout(() => {
       idleTimer = null;
       if (!alive() || document.visibilityState !== "visible") return;
@@ -773,15 +775,22 @@
         clearPeek();
         event.preventDefault();
         event.stopPropagation();
-        send({ type: "WAB_PANIC_KEY", combo }).catch(report);
+        // Auto-repeat must not re-send the toggle: holding the hotkey would
+        // strobe the cover on and off instead of latching it.
+        if (!event.repeat) send({ type: "WAB_PANIC_KEY", combo }).catch(report);
       }
     },
     { capture: true },
   );
   async function initialize() {
     // Registration can also throw if the extension is reloaded mid-startup.
+    // A settings change landing during startup is newer than the snapshot the
+    // initial read is about to return; hold it and apply it after.
+    let startupPrefs = null;
     watch(chrome.storage.sync.onChanged, (changes) => {
-      if (changes.prefs) applyPrefs(changes.prefs.newValue);
+      if (!changes.prefs) return;
+      if (ready) applyPrefs(changes.prefs.newValue);
+      else startupPrefs = changes.prefs.newValue;
     });
     watch(chrome.storage.local.onChanged, (changes) => {
       if (changes.wabPanic) applyPanic(changes.wabPanic.newValue === true);
@@ -789,19 +798,28 @@
         pebble?.setPosition(changes.pebblePosition.newValue);
     });
 
-    // Await each read so a synchronous API throw cannot orphan another read's
-    // rejected promise while constructing Promise.all's argument list.
-    const settings = await WAB.loadPrefs();
-    if (!alive()) return;
-    const local = await chrome.storage.local.get([
-      "wabPanic",
-      "pebblePosition",
-    ]);
-    if (!alive()) return;
+    // The two reads and the worker handshake are independent; starting the
+    // handshake first lets the worker's init overlap the storage round trips.
+    const settingsP = WAB.loadPrefs().catch((error) => {
+      report(error);
+      return null;
+    });
+    const localP = chrome.storage.local
+      .get(["wabPanic", "pebblePosition"])
+      .catch((error) => {
+        report(error);
+        return {};
+      });
+    const initP = send({ type: "WAB_INIT" }).catch((error) => {
+      report(error);
+      return null;
+    });
+    const [settings, local] = await Promise.all([settingsP, localP]);
+    if (!alive() || !settings) return;
     ready = true;
-    applyPrefs(settings);
+    applyPrefs(startupPrefs ?? settings);
     applyPanic(local.wabPanic === true);
-    const response = await send({ type: "WAB_INIT" });
+    const response = await initP;
     if (!response || !alive()) return;
     applyPanic(response.panic);
     pebble = WAB.createPebble({
