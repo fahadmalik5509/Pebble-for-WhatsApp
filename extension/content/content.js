@@ -33,7 +33,7 @@
     holdRevealed = false,
     suppressClick = false,
     suppressClickTimer = null,
-    blurredCache = null;
+    blurredCache = new WeakMap();
   const HOLD_MS = 300;
   const pausedVideos = new Set();
   const ANCHORS = [
@@ -165,13 +165,17 @@
       } finally {
         videoControlClick = false;
       }
-    } else if (!player) {
+    } else {
+      // No control surface matched; fall back to the native API rather than
+      // leaving the video playing behind the blur (and retrying every sync).
       if (playing) video.play().catch(() => {});
       else video.pause();
     }
   }
   // Chat videos and the full-screen viewer are separate switches.
   function videoBlurActive(video) {
+    if (video.closest('[data-testid="status-player-uie"]'))
+      return WAB.leafActive(prefs, "media_status");
     if (video.closest('[data-testid="media-viewer-modal"]'))
       return WAB.leafActive(prefs, "media_viewer");
     return (
@@ -180,6 +184,8 @@
     );
   }
   function syncVideos() {
+    // With video pausing off and nothing tracked, this scan is a no-op.
+    if (!prefs.pauseVideoOnBlur && pausedVideos.size === 0) return;
     const peek = root.classList.contains("wab-peek");
     for (const video of videos()) {
       const revealed = owner?.contains(video) && revealTimer === null;
@@ -230,6 +236,11 @@
   function clearReveal() {
     const previous = owner;
     clearRevealState();
+    // Re-blur transitions invalidate reveal-period verdicts: a cached 0 blur
+    // would make the next hover miss a genuinely re-blurred element.
+    blurredCache = new WeakMap();
+    blurCache = new WeakMap();
+    fallbackCache = new WeakMap();
     // Clearing a reveal can only change video visibility inside the old
     // owner, so the scan is skipped unless that owner holds a video or
     // something is paused.
@@ -403,9 +414,10 @@
     let best = null;
     let bestArea = Infinity;
     // A live collection iterates without materializing an array of the whole
-    // subtree; no DOM mutation happens inside this loop.
+    // subtree; no DOM mutation happens inside this loop. The visit cap bounds
+    // the worst case for small-area roots with huge hidden subtrees.
     const all = root.getElementsByTagName("*");
-    for (let i = 0; i < all.length; i++) {
+    for (let i = 0; i < all.length && i < 2000; i++) {
       const element = all[i];
       // Geometry first: the point is inside at most one element per level, so
       // this prunes nearly every descendant before the blur style read.
@@ -424,14 +436,17 @@
     const x = event.clientX,
       y = event.clientY,
       now = performance.now();
+    // Per-target verdicts instead of a single slot: jitter across an element
+    // boundary alternates two targets and would otherwise thrash the cache.
+    const cached = blurredCache.get(target);
     if (
-      blurredCache &&
-      blurredCache.target === target &&
-      Math.abs(x - blurredCache.x) < 4 &&
-      Math.abs(y - blurredCache.y) < 4 &&
-      now - blurredCache.at < 120
+      cached &&
+      now - cached.at < 120 &&
+      Math.abs(x - cached.x) < 4 &&
+      Math.abs(y - cached.y) < 4 &&
+      (cached.value === null || cached.value.isConnected)
     )
-      return blurredCache.value;
+      return cached.value;
     let value = null;
     // The hovered element itself or a blurred ancestor (normal path). Style
     // reads come before geometry reads: an unblurred ancestor is the common
@@ -497,7 +512,7 @@
         if (value) break;
       }
     }
-    blurredCache = { target, x, y, at: now, value };
+    blurredCache.set(target, { x, y, at: now, value });
     return value;
   }
   // Identity/caption in the status header are their own reveal targets even
@@ -523,7 +538,7 @@
     // wab-peek forces --wab-reveal to 0 everywhere; cached blur verdicts read
     // during the peek are wrong the moment it ends.
     if (was !== peek) {
-      blurredCache = null;
+      blurredCache = new WeakMap();
       blurCache = new WeakMap();
       fallbackCache = new WeakMap();
     }
@@ -565,7 +580,7 @@
   }
   function applyPrefs(value) {
     prefs = WAB.normalizePrefs(value);
-    blurredCache = null;
+    blurredCache = new WeakMap();
     blurCache = new WeakMap();
     fallbackCache = new WeakMap();
     const blur = WAB.blurFor(prefs);
@@ -614,6 +629,14 @@
       resetIdle();
       moveHold(event);
       if (!canReveal() || prefs.interactionMode !== "hover") return;
+      // Inside the already-revealed owner the reveal target cannot change,
+      // except in the status viewer where the surround logic needs the walk.
+      if (
+        owner &&
+        owner.contains(event.target) &&
+        !owner.matches('[data-testid="status-player-uie"]')
+      )
+        return;
       const target = revealOwner(event);
       if (target && !statusMediaTarget(target, event)) {
         clearReveal();
