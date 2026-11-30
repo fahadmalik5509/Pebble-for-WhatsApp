@@ -26,6 +26,7 @@
     videoFrame = null,
     videoControlClick = false,
     holdTimer = null,
+    dwellTimer = null,
     holdTarget = null,
     holdPointer = null,
     holdX = 0,
@@ -117,6 +118,7 @@
     clearTimeout(idleTimer);
     clearTimeout(hideTimer);
     clearTimeout(holdTimer);
+    clearTimeout(dwellTimer);
     clearTimeout(suppressClickTimer);
     cancelAnimationFrame(videoFrame);
     pebble?.destroy();
@@ -613,6 +615,7 @@
     blurredCache = new WeakMap();
     blurCache = new WeakMap();
     fallbackCache = new WeakMap();
+    clearTimeout(dwellTimer);
     const blur = WAB.blurFor(prefs);
     root.classList.toggle("wab-off", !prefs.on);
     root.style.setProperty("--wab-blur", `${blur}px`);
@@ -657,6 +660,7 @@
     "pointermove",
     (event) => {
       resetIdle();
+      clearTimeout(dwellTimer);
       moveHold(event);
       // Pointer speed gate: the fallback scan (overlay/avatar discovery) is a
       // dwell case, so it is skipped while the pointer is traveling fast.
@@ -684,6 +688,30 @@
       if (owner) clearReveal();
       if (!target) {
         armed = null;
+        if (fast) {
+          // The travel gate deferred the fallback scan; run it once the
+          // pointer stops for 40 ms, so stopping on the avatar case still
+          // arms the reveal like a normal hover would.
+          const dwellTarget = event.target;
+          const dwellX = event.clientX;
+          const dwellY = event.clientY;
+          clearTimeout(dwellTimer);
+          dwellTimer = setTimeout(() => {
+            dwellTimer = null;
+            if (!alive() || !canReveal() || prefs.interactionMode !== "hover")
+              return;
+            if (!dwellTarget.isConnected || owner) return;
+            const found = revealOwner(
+              { target: dwellTarget, clientX: dwellX, clientY: dwellY },
+              true,
+            );
+            if (found) {
+              armed = found;
+              armX = dwellX;
+              armY = dwellY;
+            }
+          }, 40);
+        }
         return;
       }
       if (armed !== target) {
@@ -759,6 +787,7 @@
     "pointerdown",
     (event) => {
       resetIdle();
+      clearTimeout(dwellTimer);
       if (owner && outermostOwner(event.target) !== owner) clearReveal();
       startHold(event);
     },
@@ -780,17 +809,13 @@
     },
     { capture: true },
   );
-  listen(
-    document,
-    "pointerleave",
-    (event) => {
-      if (!event.relatedTarget) {
-        cancelHold();
-        clearReveal();
-      }
-    },
-    { capture: true },
-  );
+  listen(document, "pointerleave", (event) => {
+    if (!event.relatedTarget) {
+      clearTimeout(dwellTimer);
+      cancelHold();
+      clearReveal();
+    }
+  });
   listen(document, "playing", queueVideoSync, { capture: true });
   listen(window, "blur", clearAwayState);
   listen(document, "visibilitychange", () => {
