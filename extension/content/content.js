@@ -36,6 +36,9 @@
     blurredCache = new WeakMap();
   const HOLD_MS = 300;
   const pausedVideos = new Set();
+  let prevX = 0,
+    prevY = 0,
+    prevT = 0;
   const ANCHORS = [
     '[data-testid="msg-container"]',
     '[data-testid="cell-frame-container"]',
@@ -237,10 +240,13 @@
     const previous = owner;
     clearRevealState();
     // Re-blur transitions invalidate reveal-period verdicts: a cached 0 blur
-    // would make the next hover miss a genuinely re-blurred element.
-    blurredCache = new WeakMap();
-    blurCache = new WeakMap();
-    fallbackCache = new WeakMap();
+    // would make the next hover miss a genuinely re-blurred element. Starting
+    // from no owner re-blurs nothing, so the warm caches survive.
+    if (previous !== null) {
+      blurredCache = new WeakMap();
+      blurCache = new WeakMap();
+      fallbackCache = new WeakMap();
+    }
     // Clearing a reveal can only change video visibility inside the old
     // owner, so the scan is skipped unless that owner holds a video or
     // something is paused.
@@ -377,13 +383,13 @@
   // this many times per frame. Cache per element, briefly.
   let blurCache = new WeakMap();
   let fallbackCache = new WeakMap();
-  function blurPixels(element) {
-    const now = performance.now();
+  function blurPixels(element, now = performance.now()) {
     const cached = blurCache.get(element);
     if (cached && now - cached.at < 150) return cached.value;
     const style = getComputedStyle(element);
     let value = 0;
     if (
+      style.filter !== "none" &&
       style.display !== "none" &&
       style.visibility !== "hidden" &&
       style.opacity !== "0"
@@ -409,8 +415,8 @@
     const rect = element.getBoundingClientRect();
     return rect.width * rect.height;
   };
-  function smallestBlurred(root, x, y) {
-    if (area(root) > 250000 || root.childElementCount > 500) return null;
+  function smallestBlurred(root, x, y, now = performance.now()) {
+    if (root.childElementCount === 0 || area(root) > 250000) return null;
     let best = null;
     let bestArea = Infinity;
     // A live collection iterates without materializing an array of the whole
@@ -421,7 +427,7 @@
       const element = all[i];
       // Geometry first: the point is inside at most one element per level, so
       // this prunes nearly every descendant before the blur style read.
-      if (!containsPoint(element, x, y) || blurPixels(element) === 0) continue;
+      if (!containsPoint(element, x, y) || blurPixels(element, now) === 0) continue;
       const size = area(element);
       if (size < bestArea) {
         best = element;
@@ -430,7 +436,9 @@
     }
     return best;
   }
-  function nearestBlurred(event) {
+  // The fallback scan visits whole sibling subtrees, so while the pointer is
+  // traveling it is skipped: it only matters once the pointer dwells.
+  function nearestBlurred(event, allowFallback = true) {
     const target = event.target;
     if (!(target instanceof Element)) return null;
     const x = event.clientX,
@@ -456,7 +464,7 @@
       node && node !== document.documentElement;
       node = node.parentElement
     ) {
-      if (blurPixels(node) > 0 && containsPoint(node, x, y)) {
+      if (blurPixels(node, now) > 0 && containsPoint(node, x, y)) {
         value = node;
         break;
       }
@@ -465,7 +473,7 @@
     // The scan visits every descendant, so remember its verdict per target:
     // travel within 4 px of the same target skips the whole walk, and a
     // detached target is treated as a miss.
-    if (!value) {
+    if (!value && allowFallback) {
       const now2 = performance.now();
       const cached = fallbackCache.get(target);
       if (
@@ -481,26 +489,37 @@
         fallbackCache.set(target, { at: now2, x, y, value });
       }
     }
-    // A blurred painted sibling below an overlay.
-    if (!value) {
+    // A blurred painted sibling below an overlay. Travel-gated: the overlay
+    // case is a dwell case, so this scan runs only when the pointer is slow.
+    if (!value && allowFallback) {
       let node = target;
       for (
         let depth = 0;
-        node && depth < 5;
+        node && node !== document.body && node !== root && depth < 5;
         depth++, node = node.parentElement
       ) {
         const parent = node.parentElement;
-        if (!parent) break;
+        if (!parent || parent === document.body || parent === root) break;
         const candidates = [];
-        for (const sibling of parent.children) {
-          if (sibling === node || !containsPoint(sibling, x, y)) continue;
-          if (area(sibling) > 250000) continue;
-          if (blurPixels(sibling) > 0) candidates.push(sibling);
-          const found = smallestBlurred(sibling, x, y);
-          if (found) candidates.push(found);
-        }
         let best = null;
         let bestArea = Infinity;
+        for (const sibling of parent.children) {
+          if (sibling === node || sibling.id === "pebble-helper") continue;
+          // One rect per sibling: containment and area from the same read.
+          const rect = sibling.getBoundingClientRect();
+          const size = rect.width * rect.height;
+          if (size === 0 || size > 250000) continue;
+          if (
+            x < rect.left ||
+            x > rect.right ||
+            y < rect.top ||
+            y > rect.bottom
+          )
+            continue;
+          if (blurPixels(sibling, now) > 0) candidates.push(sibling);
+          const found = smallestBlurred(sibling, x, y, now);
+          if (found) candidates.push(found);
+        }
         for (const candidate of candidates) {
           const size = area(candidate);
           if (size < bestArea) {
@@ -517,16 +536,25 @@
   }
   // Identity/caption in the status header are their own reveal targets even
   // though they sit inside the full-screen media layer.
-  function revealOwner(event) {
+  function revealOwner(event, allowFallback = true) {
+    // The fallback scans can only change the outcome when no anchor was
+    // found, so the anchor is computed first and gates them.
+    const anchor = outermostOwner(event.target);
+    // Both status identity selectors are in ANCHORS, so this check only runs
+    // when the anchor is actually status media.
     const identity =
-      event.target instanceof Element
-        ? event.target.closest(
-            '[data-testid="status-player-contact-name"], [data-testid="status-caption-text"]',
-          )
+      anchor &&
+      anchor.matches(
+        '[data-testid="status-image"], [data-testid="status-image-thumbnail"], [data-testid="media-url-provider"]',
+      )
+        ? event.target instanceof Element
+          ? event.target.closest(
+              '[data-testid="status-player-contact-name"], [data-testid="status-caption-text"]',
+            )
+          : null
         : null;
     if (identity) return identity;
-    const anchor = outermostOwner(event.target);
-    const blurred = nearestBlurred(event);
+    const blurred = nearestBlurred(event, !anchor);
     if (anchor && (!blurred || anchor.contains(blurred))) return anchor;
     return blurred || anchor;
   }
@@ -630,16 +658,24 @@
     (event) => {
       resetIdle();
       moveHold(event);
+      // Pointer speed gate: the fallback scan (overlay/avatar discovery) is a
+      // dwell case, so it is skipped while the pointer is traveling fast.
+      const now2 = performance.now();
+      const moved = Math.hypot(event.clientX - prevX, event.clientY - prevY);
+      const fast = prevT > 0 && moved / Math.max(1, now2 - prevT) > 1.2;
+      prevX = event.clientX;
+      prevY = event.clientY;
+      prevT = now2;
       if (!canReveal() || prefs.interactionMode !== "hover") return;
       // Inside the already-revealed owner the reveal target cannot change,
       // except in the status viewer where the surround logic needs the walk.
       if (
         owner &&
         owner.contains(event.target) &&
-        !owner.matches('[data-testid="status-player-uie"]')
+        !owner.closest('[data-testid="status-player-uie"]')
       )
         return;
-      const target = revealOwner(event);
+      const target = revealOwner(event, !fast);
       if (target && !statusMediaTarget(target, event)) {
         clearReveal();
         return;
@@ -698,11 +734,19 @@
       document,
       type,
       () => {
+        // Disabled or panicked: idle cover is irrelevant and nothing can be
+        // armed, held or revealed.
+        if (!prefs.on || panic) return;
         resetIdle();
         // Nothing armed, held or revealed means scrolling cannot change any
         // extension state, so the whole cancel path is skipped.
         if (owner === null && armed === null && holdTimer === null && holdTarget === null)
           return;
+        if (owner === null && holdTarget === null && holdTimer === null) {
+          // Only a pending arm: scrolling kills it without the full teardown.
+          armed = null;
+          return;
+        }
         cancelHold();
         const needsSync = owner !== null;
         clearRevealState();
