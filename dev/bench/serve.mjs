@@ -38,12 +38,15 @@ ${css}
 <div id="main"><header><span title="Contact 0">Contact 0</span></header>${messages}</div>
 ${scripts}`;
 
-const mock = `window.hub = { sync: { prefs: {
+const off = process.argv.includes("--off");
+const seedPrefs = `{
   pebbleEnabled: false,
   idleTimeoutSec: 0,
+  on: ${off ? "false" : "true"},
   toggles: { names: true, names_list: true, names_header: true, names_info: true,
              pics: true, pics_list: true, pics_header: true, pics_info: true },
-} }, local: {}, changed: [] };
+}`;
+const mock = `window.hub = { sync: { prefs: ${seedPrefs} }, local: {}, changed: [] };
 const listeners = [];
 const fire = (c) => listeners.forEach((l) => l(c, "mock"));
 const area = {
