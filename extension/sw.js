@@ -16,14 +16,19 @@ async function panicState() {
   return (await chrome.storage.local.get("wabPanic")).wabPanic === true;
 }
 
-async function updateBadge() {
-  const [panic, prefs] = await Promise.all([panicState(), WAB.loadPrefs()]);
-  await chrome.action.setBadgeText({
-    text: panic ? "!" : prefs.on ? "ON" : "OFF",
-  });
-  await chrome.action.setBadgeBackgroundColor({
-    color: panic ? "#18171c" : prefs.on ? "#f0603f" : "#94909b",
-  });
+// The badge is derived state; rewriting identical values costs an IPC round
+// trip per call, so unchanged results are skipped.
+let lastBadge = null;
+async function updateBadge(panic, prefs) {
+  if (panic === undefined || prefs === undefined) {
+    [panic, prefs] = await Promise.all([panicState(), WAB.loadPrefs()]);
+  }
+  const text = panic ? "!" : prefs.on ? "ON" : "OFF";
+  const color = panic ? "#18171c" : prefs.on ? "#f0603f" : "#94909b";
+  if (lastBadge?.text === text && lastBadge?.color === color) return;
+  lastBadge = { text, color };
+  await chrome.action.setBadgeText({ text });
+  await chrome.action.setBadgeBackgroundColor({ color });
 }
 
 async function setTabPanic(tabId, on) {
@@ -60,17 +65,29 @@ async function migratePanic() {
   await chrome.storage.sync.remove("wab_panic");
 }
 
+// The migration is idempotent; once per worker lifetime is enough (a worker
+// restart re-runs it, so legacy data is still picked up after install or
+// update).
+let migrated = false;
+
 async function initTab(sender) {
-  await migratePanic();
-  let panic = await panicState();
-  if (panic && !(await WAB.loadPrefs()).on) {
-    await setPanic(false);
-    panic = false;
-  } else {
-    await updateBadge();
+  if (!migrated) {
+    await migratePanic();
+    migrated = true;
   }
-  if (sender.tab?.id !== undefined) await setTabPanic(sender.tab.id, panic);
-  return { panic };
+  const [panic, prefs] = await Promise.all([panicState(), WAB.loadPrefs()]);
+  let effective = panic;
+  if (effective && !prefs.on) {
+    await setPanic(false);
+    effective = false;
+  } else {
+    await updateBadge(effective, prefs);
+  }
+  // A fresh document cannot hold the panic sheet; only a covered page needs
+  // the insert. Every false path already removes it through setPanic.
+  if (sender.tab?.id !== undefined && effective)
+    await setTabPanic(sender.tab.id, true);
+  return { panic: effective };
 }
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
