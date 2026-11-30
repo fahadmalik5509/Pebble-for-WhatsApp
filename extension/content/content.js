@@ -228,8 +228,16 @@
     armed = null;
   }
   function clearReveal() {
+    const previous = owner;
     clearRevealState();
-    syncVideos();
+    // Clearing a reveal can only change video visibility inside the old
+    // owner, so the scan is skipped unless that owner holds a video or
+    // something is paused.
+    if (
+      (previous && (previous.matches("video") || previous.querySelector("video"))) ||
+      pausedVideos.size
+    )
+      syncVideos();
   }
   function cancelHold() {
     clearTimeout(holdTimer);
@@ -357,6 +365,7 @@
   // getComputedStyle forces style resolution, and the pointer pipeline calls
   // this many times per frame. Cache per element, briefly.
   let blurCache = new WeakMap();
+  let fallbackCache = new WeakMap();
   function blurPixels(element) {
     const now = performance.now();
     const cached = blurCache.get(element);
@@ -393,7 +402,11 @@
     if (area(root) > 250000 || root.childElementCount > 500) return null;
     let best = null;
     let bestArea = Infinity;
-    for (const element of root.querySelectorAll("*")) {
+    // A live collection iterates without materializing an array of the whole
+    // subtree; no DOM mutation happens inside this loop.
+    const all = root.getElementsByTagName("*");
+    for (let i = 0; i < all.length; i++) {
+      const element = all[i];
       // Geometry first: the point is inside at most one element per level, so
       // this prunes nearly every descendant before the blur style read.
       if (!containsPoint(element, x, y) || blurPixels(element) === 0) continue;
@@ -434,7 +447,25 @@
       }
     }
     // A blurred descendant painted under a clickable overlay (avatar case).
-    if (!value) value = smallestBlurred(target, x, y);
+    // The scan visits every descendant, so remember its verdict per target:
+    // travel within 4 px of the same target skips the whole walk, and a
+    // detached target is treated as a miss.
+    if (!value) {
+      const now2 = performance.now();
+      const cached = fallbackCache.get(target);
+      if (
+        cached &&
+        now2 - cached.at < 120 &&
+        Math.abs(x - cached.x) < 4 &&
+        Math.abs(y - cached.y) < 4 &&
+        (!cached.value || cached.value.isConnected)
+      ) {
+        value = cached.value;
+      } else {
+        value = smallestBlurred(target, x, y);
+        fallbackCache.set(target, { at: now2, x, y, value });
+      }
+    }
     // A blurred painted sibling below an overlay.
     if (!value) {
       let node = target;
@@ -486,7 +517,16 @@
   }
   const canReveal = () => !torn && ready && prefs.on && !panic;
   function syncPeek() {
-    root.classList.toggle("wab-peek", !!(pebble?.revealed && canReveal()));
+    const was = root.classList.contains("wab-peek");
+    const peek = !!(pebble?.revealed && canReveal());
+    root.classList.toggle("wab-peek", peek);
+    // wab-peek forces --wab-reveal to 0 everywhere; cached blur verdicts read
+    // during the peek are wrong the moment it ends.
+    if (was !== peek) {
+      blurredCache = null;
+      blurCache = new WeakMap();
+      fallbackCache = new WeakMap();
+    }
     syncVideos();
   }
   function clearPeek() {
@@ -498,8 +538,7 @@
   // A pending arm is only refreshed when it is more than 250 ms stale, so the
   // deadline never drifts more than 250 ms early.
   let lastArm = 0;
-  function resetIdle() {
-    const now = performance.now();
+  function resetIdle() {    const now = performance.now();
     if (idleTimer && now - lastArm < 250) return;
     lastArm = now;
     clearTimeout(idleTimer);
@@ -528,6 +567,7 @@
     prefs = WAB.normalizePrefs(value);
     blurredCache = null;
     blurCache = new WeakMap();
+    fallbackCache = new WeakMap();
     const blur = WAB.blurFor(prefs);
     root.classList.toggle("wab-off", !prefs.on);
     root.style.setProperty("--wab-blur", `${blur}px`);
@@ -565,13 +605,13 @@
     resetIdle();
   }
 
-  // Wake before calculating a reveal target. All handlers share one owner.
-  for (const type of ["pointermove", "pointerdown", "keydown", "wheel"])
-    listen(document, type, resetIdle, { capture: true, passive: true });
+  // Wake before calculating a reveal target. All handlers share one owner;
+  // resetIdle() is called first inside each existing handler.
   listen(
     document,
     "pointermove",
     (event) => {
+      resetIdle();
       moveHold(event);
       if (!canReveal() || prefs.interactionMode !== "hover") return;
       const target = revealOwner(event);
@@ -633,10 +673,13 @@
       document,
       type,
       () => {
+        resetIdle();
+        // Nothing armed, held or revealed means scrolling cannot change any
+        // extension state, so the whole cancel path is skipped.
+        if (owner === null && armed === null && holdTimer === null && holdTarget === null)
+          return;
         cancelHold();
-        // Scrolling never changes blur state, so the video sync only has
-        // something to do when a reveal with a paused video just ended.
-        const needsSync = owner !== null && pausedVideos.size > 0;
+        const needsSync = owner !== null;
         clearRevealState();
         if (needsSync) syncVideos();
       },
@@ -646,6 +689,7 @@
     document,
     "pointerdown",
     (event) => {
+      resetIdle();
       if (owner && outermostOwner(event.target) !== owner) clearReveal();
       startHold(event);
     },
@@ -689,6 +733,10 @@
     window,
     "keydown",
     (event) => {
+      resetIdle();
+      // Every valid hotkey carries Ctrl, Alt or Meta, so ordinary typing
+      // skips the combo parsing entirely.
+      if (!event.ctrlKey && !event.altKey && !event.metaKey) return;
       const combo = WAB.eventHotkey(event);
       if (combo && combo === prefs.toggleHotkey) {
         if (!event.repeat) {

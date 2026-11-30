@@ -15,6 +15,7 @@ const ext = path.resolve(arg("ext"));
 const label = arg("label") ?? "build";
 const out = arg("out") ?? `bench-${label}.json`;
 const shot = arg("shot");
+const off = process.argv.includes("--off");
 
 // Ask the OS for a free port, then hand it to the server.
 const freePort = () =>
@@ -29,7 +30,14 @@ const freePort = () =>
 const port = await freePort();
 const server = spawn(
   process.execPath,
-  [path.join(import.meta.dirname, "serve.mjs"), "--port", String(port), "--ext", ext],
+  [
+    path.join(import.meta.dirname, "serve.mjs"),
+    "--port",
+    String(port),
+    "--ext",
+    ext,
+    ...(off ? ["--off"] : []),
+  ],
   { stdio: "ignore" },
 );
 await sleep(700);
