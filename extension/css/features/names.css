@@ -16,8 +16,8 @@ html:not(.wab-off-names-header) #main header:not(:has([data-testid="you-label"])
 /* Contact/group names: universal cell-frame-title across all rows
    (exempting the "You" row), dialog fallbacks, and rows without a named
    title hook (structural text position). */
-html:not(.wab-off-names-list) div[role="row"]:not(:has([data-testid="message-yourself-row"])) [data-testid="cell-frame-title"],
-html:not(.wab-off-names-list) [data-testid="cell-frame-container"]:not([data-testid="message-yourself-row"]):not(:has([data-testid="message-yourself-row"])) [data-testid="cell-frame-title"],
+html:not(.wab-off-names-list) div[role="row"] [data-testid="cell-frame-title"],
+html:not(.wab-off-names-list) [data-testid="cell-frame-container"] [data-testid="cell-frame-title"],
 html:not(.wab-off-names-list) div[role="dialog"] [role="listitem"]:not(:has([data-testid="message-yourself-row"])) [data-testid="cell-frame-title"],
 html:not(.wab-off-names-list) div[role="dialog"] [role="listitem"]:not(:has([data-testid="message-yourself-row"])) span[title]:not([data-testid="cell-frame-title"] *),
 html:not(.wab-off-names-list) div[role="dialog"] [role="row"]:not(:has([data-testid="message-yourself-row"])) span[title]:not([data-testid="cell-frame-title"] *),
