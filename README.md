@@ -7,7 +7,7 @@
   A Chrome extension that blurs the private parts of WhatsApp Web.
   Peek at one item when you need it, or cover the whole page with one shortcut.
 
-  [![Version](https://img.shields.io/badge/version-0.4.5-2b7fff)](#features)
+  [![Version](https://img.shields.io/badge/version-0.4.6-2b7fff)](#features)
   [![Manifest V3](https://img.shields.io/badge/manifest-v3-8a63d2)](#install)
   [![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f)](LICENSE)
   [![Tests](https://img.shields.io/badge/tests-97%20passing-2ea44f)](#testing)
