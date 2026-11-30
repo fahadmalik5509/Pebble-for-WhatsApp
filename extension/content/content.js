@@ -211,7 +211,7 @@
     });
   }
 
-  function clearReveal() {
+  function clearRevealState() {
     clearTimeout(revealTimer);
     clearTimeout(hideTimer);
     revealTimer = null;
@@ -226,6 +226,9 @@
         owner.style.removeProperty(name);
     owner = null;
     armed = null;
+  }
+  function clearReveal() {
+    clearRevealState();
     syncVideos();
   }
   function cancelHold() {
@@ -318,9 +321,11 @@
     }, prefs.autoHideSec * 1000);
   }
   function outermostOwner(target) {
-    let best = null;
+    // closest() skips every ancestor below the nearest match in one native
+    // call; only the walk above the nearest match can find an outer owner.
+    let best = target instanceof Element ? target.closest(anchors) : null;
     for (
-      let element = target instanceof Element ? target : target?.parentElement;
+      let element = best?.parentElement;
       element && element !== document.body && element !== root;
       element = element.parentElement
     ) {
@@ -349,16 +354,25 @@
   // A blur can sit on a painted sibling underneath a clickable overlay (the
   // contact-info avatar is exactly that). Discover the painted blur at the
   // pointer instead of trusting only the event target's ancestors.
+  // getComputedStyle forces style resolution, and the pointer pipeline calls
+  // this many times per frame. Cache per element, briefly.
+  let blurCache = new WeakMap();
   function blurPixels(element) {
+    const now = performance.now();
+    const cached = blurCache.get(element);
+    if (cached && now - cached.at < 150) return cached.value;
     const style = getComputedStyle(element);
+    let value = 0;
     if (
-      style.display === "none" ||
-      style.visibility === "hidden" ||
-      style.opacity === "0"
-    )
-      return 0;
-    const match = /blur\(([\d.]+)px\)/.exec(style.filter);
-    return match ? parseFloat(match[1]) : 0;
+      style.display !== "none" &&
+      style.visibility !== "hidden" &&
+      style.opacity !== "0"
+    ) {
+      const match = /blur\(([\d.]+)px\)/.exec(style.filter);
+      value = match ? parseFloat(match[1]) : 0;
+    }
+    blurCache.set(element, { at: now, value });
+    return value;
   }
   function containsPoint(element, x, y) {
     const rect = element.getBoundingClientRect();
@@ -375,15 +389,21 @@
     const rect = element.getBoundingClientRect();
     return rect.width * rect.height;
   };
-  const smallest = (elements) =>
-    elements.reduce((best, el) => (!best || area(el) < area(best) ? el : best), null);
   function smallestBlurred(root, x, y) {
     if (area(root) > 250000 || root.childElementCount > 500) return null;
-    return smallest(
-      [...root.querySelectorAll("*")].filter(
-        (element) => containsPoint(element, x, y) && blurPixels(element) > 0,
-      ),
-    );
+    let best = null;
+    let bestArea = Infinity;
+    for (const element of root.querySelectorAll("*")) {
+      // Geometry first: the point is inside at most one element per level, so
+      // this prunes nearly every descendant before the blur style read.
+      if (!containsPoint(element, x, y) || blurPixels(element) === 0) continue;
+      const size = area(element);
+      if (size < bestArea) {
+        best = element;
+        bestArea = size;
+      }
+    }
+    return best;
   }
   function nearestBlurred(event) {
     const target = event.target;
@@ -400,13 +420,15 @@
     )
       return blurredCache.value;
     let value = null;
-    // The hovered element itself or a blurred ancestor (normal path).
+    // The hovered element itself or a blurred ancestor (normal path). Style
+    // reads come before geometry reads: an unblurred ancestor is the common
+    // case, and skipping getBoundingClientRect for it is pure savings.
     for (
       let node = target;
       node && node !== document.documentElement;
       node = node.parentElement
     ) {
-      if (containsPoint(node, x, y) && blurPixels(node) > 0) {
+      if (blurPixels(node) > 0 && containsPoint(node, x, y)) {
         value = node;
         break;
       }
@@ -431,7 +453,16 @@
           const found = smallestBlurred(sibling, x, y);
           if (found) candidates.push(found);
         }
-        value = smallest(candidates);
+        let best = null;
+        let bestArea = Infinity;
+        for (const candidate of candidates) {
+          const size = area(candidate);
+          if (size < bestArea) {
+            best = candidate;
+            bestArea = size;
+          }
+        }
+        value = best;
         if (value) break;
       }
     }
@@ -463,11 +494,19 @@
     syncPeek();
   }
 
+  // Re-arming a timer on every input event costs two timer ops per event.
+  // A pending arm is only refreshed when it is more than 250 ms stale, so the
+  // deadline never drifts more than 250 ms early.
+  let lastArm = 0;
   function resetIdle() {
+    const now = performance.now();
+    if (idleTimer && now - lastArm < 250) return;
+    lastArm = now;
     clearTimeout(idleTimer);
     idleTimer = null;
     if (!prefs.on || prefs.idleTimeoutSec === 0 || panic) return;
     idleTimer = setTimeout(() => {
+      idleTimer = null;
       if (!alive() || document.visibilityState !== "visible") return;
       if (
         prefs.interactionMode === "hover" &&
@@ -488,6 +527,7 @@
   function applyPrefs(value) {
     prefs = WAB.normalizePrefs(value);
     blurredCache = null;
+    blurCache = new WeakMap();
     const blur = WAB.blurFor(prefs);
     root.classList.toggle("wab-off", !prefs.on);
     root.style.setProperty("--wab-blur", `${blur}px`);
@@ -506,6 +546,9 @@
         !(prefs.on && WAB.leafActive(prefs, leaf.id)),
       );
     clearReveal();
+    // The idle deadline may have changed with these settings.
+    clearTimeout(idleTimer);
+    idleTimer = null;
     resetIdle();
   }
   function applyPanic(on) {
@@ -529,6 +572,7 @@
     document,
     "pointermove",
     (event) => {
+      moveHold(event);
       if (!canReveal() || prefs.interactionMode !== "hover") return;
       const target = revealOwner(event);
       if (target && !statusMediaTarget(target, event)) {
@@ -590,7 +634,11 @@
       type,
       () => {
         cancelHold();
-        clearReveal();
+        // Scrolling never changes blur state, so the video sync only has
+        // something to do when a reveal with a paused video just ended.
+        const needsSync = owner !== null && pausedVideos.size > 0;
+        clearRevealState();
+        if (needsSync) syncVideos();
       },
       { capture: true, passive: true },
     );
@@ -603,10 +651,6 @@
     },
     { capture: true },
   );
-  listen(document, "pointermove", moveHold, {
-    capture: true,
-    passive: true,
-  });
   listen(document, "pointerup", endHold, {
     capture: true,
     passive: true,

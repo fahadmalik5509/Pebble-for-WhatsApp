@@ -6,6 +6,7 @@ node_modules/
 pebble-wa-shots/
 pebble-wa-profile/
 *.zip
+dev/bench/.bench-*/
 
 # OS files
 .DS_Store
