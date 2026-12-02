@@ -1,6 +1,5 @@
-import { connect, setPrefs } from "./lib.mjs";
+import { connect, EXT_ID, setPrefs } from "./lib.mjs";
 const { context, page } = await connect();
-const EXT_ID = "pfinhjdcpbcmdammppkoaikgnfindmnj";
 let extPage = context.pages().find((p) => p.url().startsWith(`chrome-extension://${EXT_ID}/`));
 if (!extPage) {
   extPage = await context.newPage();

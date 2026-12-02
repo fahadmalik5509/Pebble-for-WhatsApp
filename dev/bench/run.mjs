@@ -58,8 +58,11 @@ try {
         )
         .map((m) => [m.name, m.value]),
     );
+  // CDP returns durations in seconds. Report and store milliseconds.
   const delta = (a, b) =>
-    Object.fromEntries(Object.keys(a).map((k) => [k, +(b[k] - a[k]).toFixed(3)]));
+    Object.fromEntries(
+      Object.keys(a).map((k) => [k, +((b[k] - a[k]) * 1000).toFixed(3)]),
+    );
 
   const settle = () => sleep(400);
   const results = {};

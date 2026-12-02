@@ -33,10 +33,16 @@
     holdY = 0,
     holdRevealed = false,
     suppressClick = false,
-    suppressClickTimer = null,
-    blurredCache = new WeakMap();
+    suppressClickTimer = null;
   const HOLD_MS = 300;
+  const MAX_FALLBACK_AREA = 250000;
+  const STATUS_PLAYER = '[data-testid="status-player-uie"]';
+  const STATUS_MEDIA =
+    '[data-testid="status-image"], [data-testid="status-image-thumbnail"], [data-testid="media-url-provider"]';
   const pausedVideos = new Set();
+  let blurredCache = new WeakMap();
+  let blurCache = new WeakMap();
+  let fallbackCache = new WeakMap();
   let prevX = 0,
     prevY = 0,
     prevT = 0;
@@ -66,9 +72,7 @@
     'div[role="dialog"] [role="listitem"]',
     'div[role="dialog"] [role="row"]',
     '[data-testid="status-row-cell"]',
-    '[data-testid="status-image"]',
-    '[data-testid="status-image-thumbnail"]',
-    '[data-testid="media-url-provider"]',
+    STATUS_MEDIA,
     '[data-testid="status-player-uie"] [style*="--x-height: 40px"]',
     '[data-testid="status-player-contact-name"]',
     '[data-testid="status-caption-text"]',
@@ -179,7 +183,7 @@
   }
   // Chat videos and the full-screen viewer are separate switches.
   function videoBlurActive(video) {
-    if (video.closest('[data-testid="status-player-uie"]'))
+    if (video.closest(STATUS_PLAYER))
       return WAB.leafActive(prefs, "media_status");
     if (video.closest('[data-testid="media-viewer-modal"]'))
       return WAB.leafActive(prefs, "media_viewer");
@@ -244,11 +248,7 @@
     // Re-blur transitions invalidate reveal-period verdicts: a cached 0 blur
     // would make the next hover miss a genuinely re-blurred element. Starting
     // from no owner re-blurs nothing, so the warm caches survive.
-    if (previous !== null) {
-      blurredCache = new WeakMap();
-      blurCache = new WeakMap();
-      fallbackCache = new WeakMap();
-    }
+    if (previous !== null) clearBlurCaches();
     // Clearing a reveal can only change video visibility inside the old
     // owner, so the scan is skipped unless that owner holds a video or
     // something is paused.
@@ -292,7 +292,11 @@
     if (
       !holdTarget.isConnected ||
       Math.hypot(event.clientX - holdX, event.clientY - holdY) > 6 ||
-      !containsPoint(holdTarget, event.clientX, event.clientY)
+      !containsPoint(
+        holdTarget.getBoundingClientRect(),
+        event.clientX,
+        event.clientY,
+      )
     )
       cancelHold();
   }
@@ -364,27 +368,26 @@
   // only while the pointer is actually over the status photo/video, so
   // moving to the black surround restores blur.
   function statusMediaTarget(owner, event) {
-    if (
-      !owner.closest('[data-testid="status-player-uie"]') ||
-      !owner.matches(
-        '[data-testid="status-image"], [data-testid="status-image-thumbnail"], [data-testid="media-url-provider"]',
-      )
-    )
-      return true;
-    const media = [...owner.querySelectorAll("img, video")].filter((el) => {
-      const rect = el.getBoundingClientRect();
-      return rect.width >= 120 && rect.height >= 120;
-    });
-    if (!media.length) return true;
-    return media.some((el) => containsPoint(el, event.clientX, event.clientY));
+    if (!owner.closest(STATUS_PLAYER) || !owner.matches(STATUS_MEDIA)) return true;
+    let hasMedia = false;
+    for (const element of owner.querySelectorAll("img, video")) {
+      const rect = element.getBoundingClientRect();
+      if (rect.width < 120 || rect.height < 120) continue;
+      if (containsPoint(rect, event.clientX, event.clientY)) return true;
+      hasMedia = true;
+    }
+    return !hasMedia;
+  }
+  function clearBlurCaches() {
+    blurredCache = new WeakMap();
+    blurCache = new WeakMap();
+    fallbackCache = new WeakMap();
   }
   // A blur can sit on a painted sibling underneath a clickable overlay (the
   // contact-info avatar is exactly that). Discover the painted blur at the
   // pointer instead of trusting only the event target's ancestors.
   // getComputedStyle forces style resolution, and the pointer pipeline calls
   // this many times per frame. Cache per element, briefly.
-  let blurCache = new WeakMap();
-  let fallbackCache = new WeakMap();
   function blurPixels(element, now = performance.now()) {
     const cached = blurCache.get(element);
     if (cached && now - cached.at < 150) return cached.value;
@@ -402,8 +405,7 @@
     blurCache.set(element, { at: now, value });
     return value;
   }
-  function containsPoint(element, x, y) {
-    const rect = element.getBoundingClientRect();
+  function containsPoint(rect, x, y) {
     return (
       rect.width > 0 &&
       rect.height > 0 &&
@@ -413,12 +415,8 @@
       y <= rect.bottom
     );
   }
-  const area = (element) => {
-    const rect = element.getBoundingClientRect();
-    return rect.width * rect.height;
-  };
-  function smallestBlurred(root, x, y, now = performance.now()) {
-    if (root.childElementCount === 0 || area(root) > 250000) return null;
+  function smallestBlurred(root, x, y, now) {
+    if (root.childElementCount === 0) return null;
     let best = null;
     let bestArea = Infinity;
     // A live collection iterates without materializing an array of the whole
@@ -427,16 +425,17 @@
     const all = root.getElementsByTagName("*");
     for (let i = 0; i < all.length && i < 2000; i++) {
       const element = all[i];
+      const rect = element.getBoundingClientRect();
       // Geometry first: the point is inside at most one element per level, so
       // this prunes nearly every descendant before the blur style read.
-      if (!containsPoint(element, x, y) || blurPixels(element, now) === 0) continue;
-      const size = area(element);
+      if (!containsPoint(rect, x, y) || blurPixels(element, now) === 0) continue;
+      const size = rect.width * rect.height;
       if (size < bestArea) {
         best = element;
         bestArea = size;
       }
     }
-    return best;
+    return best ? { element: best, area: bestArea } : null;
   }
   // The fallback scan visits whole sibling subtrees, so while the pointer is
   // traveling it is skipped: it only matters once the pointer dwells.
@@ -466,7 +465,10 @@
       node && node !== document.documentElement;
       node = node.parentElement
     ) {
-      if (blurPixels(node, now) > 0 && containsPoint(node, x, y)) {
+      if (
+        blurPixels(node, now) > 0 &&
+        containsPoint(node.getBoundingClientRect(), x, y)
+      ) {
         value = node;
         break;
       }
@@ -487,7 +489,11 @@
       ) {
         value = cached.value;
       } else {
-        value = smallestBlurred(target, x, y);
+        if (target.childElementCount > 0) {
+          const rect = target.getBoundingClientRect();
+          if (rect.width * rect.height <= MAX_FALLBACK_AREA)
+            value = smallestBlurred(target, x, y, now2)?.element ?? null;
+        }
         fallbackCache.set(target, { at: now2, x, y, value });
       }
     }
@@ -502,7 +508,6 @@
       ) {
         const parent = node.parentElement;
         if (!parent || parent === document.body || parent === root) break;
-        const candidates = [];
         let best = null;
         let bestArea = Infinity;
         for (const sibling of parent.children) {
@@ -510,23 +515,15 @@
           // One rect per sibling: containment and area from the same read.
           const rect = sibling.getBoundingClientRect();
           const size = rect.width * rect.height;
-          if (size === 0 || size > 250000) continue;
-          if (
-            x < rect.left ||
-            x > rect.right ||
-            y < rect.top ||
-            y > rect.bottom
-          )
-            continue;
-          if (blurPixels(sibling, now) > 0) candidates.push(sibling);
-          const found = smallestBlurred(sibling, x, y, now);
-          if (found) candidates.push(found);
-        }
-        for (const candidate of candidates) {
-          const size = area(candidate);
-          if (size < bestArea) {
-            best = candidate;
+          if (size > MAX_FALLBACK_AREA || !containsPoint(rect, x, y)) continue;
+          if (size < bestArea && blurPixels(sibling, now) > 0) {
+            best = sibling;
             bestArea = size;
+          }
+          const found = smallestBlurred(sibling, x, y, now);
+          if (found && found.area < bestArea) {
+            best = found.element;
+            bestArea = found.area;
           }
         }
         value = best;
@@ -545,15 +542,10 @@
     // Both status identity selectors are in ANCHORS, so this check only runs
     // when the anchor is actually status media.
     const identity =
-      anchor &&
-      anchor.matches(
-        '[data-testid="status-image"], [data-testid="status-image-thumbnail"], [data-testid="media-url-provider"]',
-      )
-        ? event.target instanceof Element
-          ? event.target.closest(
-              '[data-testid="status-player-contact-name"], [data-testid="status-caption-text"]',
-            )
-          : null
+      anchor?.matches(STATUS_MEDIA)
+        ? event.target.closest(
+            '[data-testid="status-player-contact-name"], [data-testid="status-caption-text"]',
+          )
         : null;
     if (identity) return identity;
     const blurred = nearestBlurred(event, !anchor);
@@ -567,11 +559,7 @@
     root.classList.toggle("wab-peek", peek);
     // wab-peek forces --wab-reveal to 0 everywhere; cached blur verdicts read
     // during the peek are wrong the moment it ends.
-    if (was !== peek) {
-      blurredCache = new WeakMap();
-      blurCache = new WeakMap();
-      fallbackCache = new WeakMap();
-    }
+    if (was !== peek) clearBlurCaches();
     syncVideos();
   }
   function clearPeek() {
@@ -612,9 +600,7 @@
   }
   function applyPrefs(value) {
     prefs = WAB.normalizePrefs(value);
-    blurredCache = new WeakMap();
-    blurCache = new WeakMap();
-    fallbackCache = new WeakMap();
+    clearBlurCaches();
     clearTimeout(dwellTimer);
     const blur = WAB.blurFor(prefs);
     root.classList.toggle("wab-off", !prefs.on);
@@ -676,7 +662,7 @@
       if (
         owner &&
         owner.contains(event.target) &&
-        !owner.closest('[data-testid="status-player-uie"]')
+        !owner.closest(STATUS_PLAYER)
       )
         return;
       const target = revealOwner(event, !fast);

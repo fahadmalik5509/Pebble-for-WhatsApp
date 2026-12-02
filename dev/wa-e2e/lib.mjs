@@ -4,8 +4,12 @@ import path from "node:path";
 import os from "node:os";
 
 const SHOTS = path.join(os.tmpdir(), "pebble-wa-shots");
+export const EXT_ID = process.env.PEBBLE_EXT_ID?.trim();
 
 export async function connect() {
+  if (!/^[a-p]{32}$/.test(EXT_ID ?? "")) {
+    throw new Error("Set PEBBLE_EXT_ID to the extension ID printed by browser.mjs.");
+  }
   const browser = await chromium.connectOverCDP("http://127.0.0.1:9333");
   const context = browser.contexts()[0];
   let page = context.pages().find((p) => p.url().includes("web.whatsapp.com"));
@@ -15,13 +19,9 @@ export async function connect() {
 }
 
 export async function shot(page, name) {
-  await page.screenshot({ path: `${SHOTS}/${name}.png` });
+  await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true });
   return `${SHOTS}/${name}.png`;
 }
-
-// The unpacked extension's id. It differs per machine; set PEBBLE_EXT_ID or
-// edit this default after loading the extension.
-const EXT_ID = process.env.PEBBLE_EXT_ID || "pfinhjdcpbcmdammppkoaikgnfindmnj";
 
 async function storageTarget(context) {
   const sw = context.serviceWorkers().find((w) => w.url() === `chrome-extension://${EXT_ID}/sw.js`);

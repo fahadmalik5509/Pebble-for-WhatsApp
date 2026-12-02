@@ -10,32 +10,29 @@ package.
 - Playwright. Install it next to this repository (`npm i playwright`) or set
   `PEBBLE_PLAYWRIGHT_ROOT` to a directory containing Playwright's
   `package.json`.
-- An Edge profile that is logged into WhatsApp Web. The first
-  `node dev/wa-e2e/login.mjs` run prints a pairing code for your phone and
-  saves the session to `pebble-wa-profile` in your temp folder.
+- An Edge profile signed in to WhatsApp Web. The login helper uses
+  `PEBBLE_WA_PHONE` in international format, prints a pairing code, and saves
+  the session to `pebble-wa-profile` in your temp folder.
 
 ## Typical session
 
 ```powershell
 # 1. Log in once (prints an 8-character pairing code for the phone).
+$env:PEBBLE_WA_PHONE = "+<country code and phone number>"
 node dev/wa-e2e/login.mjs
+Remove-Item Env:PEBBLE_WA_PHONE
 
 # 2. Keep one instrumented browser session open on CDP port 9333.
 node dev/wa-e2e/browser.mjs
 
-# 3. Reload the unpacked extension after editing CSS/JS.
+# 3. In a second terminal, use the extension ID printed by browser.mjs.
+$env:PEBBLE_EXT_ID = "<extension ID>"
+$env:PEBBLE_WA_CHAT = "<test chat name>"
 node dev/wa-e2e/reload.mjs
 
-# 4. Run the checks.
-node dev/wa-e2e/audit-clean.mjs
-node dev/wa-e2e/run-harness2.mjs
+# 4. Check blur strength on the live account.
 node dev/wa-e2e/verify-uniform.mjs
 ```
-
-`lib.mjs` exposes `connect`, `setPrefs`, `openChat` and screenshots. Set
-`PEBBLE_EXT_ID` to your unpacked extension's id, or edit the default in
-`lib.mjs`. The scripts assume the test chat named `Fahad Malik` for message
-tests; adjust that name if the account differs.
 
 ## Extension-owned checks
 
@@ -48,4 +45,5 @@ node dev/browser-check.cjs
 Then open `http://127.0.0.1:8765` and run the main button and the three links.
 Expected: 75/75 browser checks, 9/9 lifecycle checks, and PASS on both delayed
 playback pages. `run-harness2.mjs` and `run-harness-extra2.mjs` automate that
-with Playwright while the harness server runs.
+with Playwright while the harness server runs. Both commands exit with a
+nonzero status if a check fails.

@@ -1,16 +1,15 @@
 // Verifies the single shared blur strength across live WhatsApp surfaces and
 // both extension pages. Requires the instrumented browser from browser.mjs.
 import assert from "node:assert/strict";
-import path from "node:path";
-import os from "node:os";
-import { connect, openChat, setPrefs } from "./lib.mjs";
+import { connect, EXT_ID, openChat, setPrefs, shot } from "./lib.mjs";
 
+const chat = process.env.PEBBLE_WA_CHAT?.trim();
+if (!chat) throw new Error("Set PEBBLE_WA_CHAT to the test chat name.");
 const { context, page } = await connect();
 await page.emulateMedia({ reducedMotion: "reduce" });
 await page.evaluate(() =>
   document.documentElement.style.setProperty("--wab-duration", "0s"),
 );
-const EXT_ID = "pfinhjdcpbcmdammppkoaikgnfindmnj";
 const leaves = [
   "messages_text", "messages_out", "messages_senders", "messages_cards",
   "messages_reply", "messages_status", "media_photos", "media_videos",
@@ -52,7 +51,7 @@ await page.bringToFront();
 await page.waitForTimeout(500);
 await page.locator('button[aria-label="Chats"]').first().evaluate((el) => el.click()).catch(() => {});
 await page.waitForTimeout(400);
-await openChat(page, "Fahad Malik");
+await openChat(page, chat);
 await page.waitForTimeout(900);
 await page.mouse.move(6, 4);
 await page.waitForTimeout(300);
@@ -96,7 +95,7 @@ assert.equal(popupState.pxOutsideLevels, false);
 assert.equal(popupState.hasRules, false);
 assert.equal(popupState.hasPreview, false);
 assert.equal(popupState.ranges, 1);
-await popup.screenshot({ path: path.join(os.tmpdir(), 'pebble-wa-shots', 'popup-uniform.png'), fullPage: true });
+await shot(popup, "popup-uniform");
 
 const options = await context.newPage();
 await options.setViewportSize({ width: 1400, height: 950 });
@@ -115,7 +114,7 @@ assert.equal(optionsState.strengthNodes, 0);
 assert.equal(optionsState.copy, false);
 assert.equal(optionsState.hasCover, true);
 assert.equal(optionsState.hasRules, false);
-await options.screenshot({ path: path.join(os.tmpdir(), 'pebble-wa-shots', 'options-uniform.png'), fullPage: true });
+await shot(options, "options-uniform");
 
 // Every cover path uses the same shared value.
 const backdrop = () => page.evaluate(() => ({
