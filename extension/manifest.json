@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Pebble for WhatsApp",
   "short_name": "Pebble",
-  "version": "0.4.6",
+  "version": "0.4.7",
   "description": "Blur private content on WhatsApp Web. Peek at one item when you need it, or cover the whole page with one shortcut.",
   "icons": {
     "16": "assets/icon16.png",
