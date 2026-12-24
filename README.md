@@ -166,7 +166,7 @@ extension/            The extension. This folder is the whole package.
   content/            Reveal engine and the on-page helper.
   popup/              The popup: HTML, CSS, wiring.
   ui/                 Shared controls, tokens, store, icon set.
-  css/features/       Per-surface blur styles.
+  css/features.css    Per-surface blur styles.
 design/               Icon source SVGs.
 docs/                 Screenshots, store listing, e2e checklist.
 dev/                  Test harnesses and local tools. Not shipped.

@@ -34,6 +34,11 @@ node dev/wa-e2e/reload.mjs
 node dev/wa-e2e/verify-uniform.mjs
 ```
 
+Use a test chat with a visible text message, photo, document, and inline
+link. The chat list also needs a contact name, avatar, and message preview.
+A missing sample fails the check. The runner checks all three blur strengths,
+then tests each surface's switch, single-item hover, and re-blur on exit.
+
 ## Extension-owned checks
 
 These require only the repo and no account:

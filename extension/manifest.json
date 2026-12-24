@@ -27,14 +27,7 @@
       ],
       "css": [
         "css/base.css",
-        "css/features/messages.css",
-        "css/features/previews.css",
-        "css/features/names.css",
-        "css/features/pics.css",
-        "css/features/media.css",
-        "css/features/links.css",
-        "css/features/docs.css",
-        "css/features/input.css"
+        "css/features.css"
       ],
       "js": [
         "shared.js",

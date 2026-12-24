@@ -4,14 +4,29 @@ const { h, icon, cap, keycaps, switchEl, segmented, slider, shortcutField, statu
   PebbleUI;
 const $ = (id) => document.getElementById(id);
 const save = (mutate, options) => PebbleStore.set(mutate, options);
-const toggle = (label, key) =>
-  switchEl({
-    label,
-    onChange: (on) =>
-      save((p) => {
-        p[key] = on;
-      }),
-  });
+const savePref = (key, value, options) =>
+  save((prefs) => {
+    prefs[key] = value;
+  }, options);
+const switches = {};
+for (const [mount, key, label] of [
+  ["pauseMount", "pauseVideoOnBlur", "Pause blurred videos"],
+  ["resumeMount", "autoResumeVideo", "Resume when revealed"],
+  ["onLoadMount", "coverOnLoad", "Cover when WhatsApp opens"],
+  ["clickReleaseMount", "coverClickRelease", "Click to uncover"],
+  ["pebbleMount", "pebbleEnabled", "Show Pebble"],
+]) {
+  const control = switchEl({ label, onChange: (on) => savePref(key, on) });
+  $(mount).append(control.el);
+  switches[key] = control;
+}
+
+const choices = [];
+function bindChoice(mount, key, config) {
+  const control = segmented({ ...config, onChange: (value) => savePref(key, value) });
+  $(mount).append(control.el);
+  choices.push([key, control]);
+}
 
 // ---------- Tabs ----------
 const TABS = [
@@ -90,9 +105,7 @@ route();
 // ---------- Header ----------
 PebbleStore.onStatus(statusBinder($("status")));
 $("master").addEventListener("change", (event) =>
-  save((p) => {
-    p.on = event.target.checked;
-  }),
+  savePref("on", event.target.checked),
 );
 $("panic").addEventListener("click", () => PebbleStore.togglePanic());
 
@@ -141,7 +154,7 @@ function describeState(p, panic) {
 }
 
 // ---------- Blur: strength ----------
-const level = segmented({
+bindChoice("levelMount", "level", {
   label: "Blur strength",
   className: "levels",
   buttonClass: "level",
@@ -170,17 +183,11 @@ const level = segmented({
       ],
     };
   }),
-  onChange: (value) =>
-    save((p) => {
-      p.level = value;
-    }),
 });
-$("levelMount").append(level.el);
 
 // ---------- Blur: what to blur ----------
-const groups = WAB.ORDER.map((id) => {
-  const group = WAB.GROUP[id];
-  const children = group.children || [];
+const groups = WAB.GROUPS.map((group) => {
+  const { id, children } = group;
   const sw = switchEl({
     label: `Blur ${group.label.toLowerCase()}`,
     onChange: (on) =>
@@ -256,19 +263,13 @@ function setOpen(id) {
   }
 }
 
-// ---------- Blur: videos ----------
-const pause = toggle("Pause blurred videos", "pauseVideoOnBlur");
-const resume = toggle("Resume when revealed", "autoResumeVideo");
-$("pauseMount").append(pause.el);
-$("resumeMount").append(resume.el);
-
 // ---------- Peek ----------
 const MODE_DESC = {
   hover: "Point at a blurred item to read it. Move away and it blurs again.",
   click: "Click a blurred item to read it. That same click also opens it.",
   hold: "Press and hold a blurred item to read it. Let go and it blurs again. A short click opens it as usual.",
 };
-const mode = segmented({
+bindChoice("modeMount", "interactionMode", {
   label: "How to peek",
   className: "seg wide",
   options: [
@@ -276,14 +277,9 @@ const mode = segmented({
     { value: "click", label: "Click", icon: "mouse-pointer-click" },
     { value: "hold", label: "Hold", icon: "hand" },
   ],
-  onChange: (value) =>
-    save((p) => {
-      p.interactionMode = value;
-    }),
 });
-$("modeMount").append(mode.el);
 
-const delay = segmented({
+bindChoice("delayMount", "revealDelayMode", {
   label: "Hover delay",
   className: "seg wide",
   options: [
@@ -292,10 +288,6 @@ const delay = segmented({
     { value: "relaxed", label: "300 ms" },
     { value: "custom", label: "Custom" },
   ],
-  onChange: (value) =>
-    save((p) => {
-      p.revealDelayMode = value;
-    }),
 });
 const customValue = h("span", { class: "range-val num" });
 // Dragging previews locally; release saves once.
@@ -304,13 +296,7 @@ const customDelay = slider({
   min: 0,
   max: 600,
   step: 10,
-  onInput: (value) =>
-    save(
-      (p) => {
-        p.revealDelayMs = value;
-      },
-      { persist: false },
-    ),
+  onInput: (value) => savePref("revealDelayMs", value, { persist: false }),
   onChange: () => PebbleStore.commit(),
 });
 const customRow = h(
@@ -319,43 +305,31 @@ const customRow = h(
   h("div", { class: "range-head" }, h("span", { class: "range-title" }, "Custom wait"), customValue),
   customDelay.el,
 );
-$("delayMount").append(delay.el, customRow);
+$("delayMount").append(customRow);
 
-const autoHide = segmented({
+bindChoice("autoHideMount", "autoHideSec", {
   label: "Blur again after",
   className: "seg wide",
   options: WAB.AUTO_HIDE_CHOICES.map((sec) => ({
     value: sec,
     label: sec === 0 ? "Never" : sec < 60 ? `${sec} s` : `${sec / 60} min`,
   })),
-  onChange: (value) =>
-    save((p) => {
-      p.autoHideSec = value;
-    }),
 });
-$("autoHideMount").append(autoHide.el);
 
 // ---------- Cover ----------
-const onLoad = toggle("Cover when WhatsApp opens", "coverOnLoad");
-const clickRelease = toggle("Click to uncover", "coverClickRelease");
-$("onLoadMount").append(onLoad.el);
-$("clickReleaseMount").append(clickRelease.el);
-
 const IDLE_SECONDS = [0, 5, 10, 15, 30, 45, 60];
 const idleGroup = h("div", { class: "chips", role: "radiogroup", "aria-label": "After inactivity" });
-const idleChips = new Map();
 function idleRender(prefs) {
   const saved = prefs.idleTimeoutSec;
   const values = IDLE_SECONDS.includes(saved)
     ? IDLE_SECONDS
     : [...IDLE_SECONDS, saved].sort((a, b) => a - b);
-  const sig = values.join(',');
+  const sig = values.join(",");
   if (idleGroup.dataset.values !== sig) {
     idleGroup.dataset.values = sig;
-    idleChips.clear();
     idleGroup.replaceChildren(
-      ...values.map((sec) => {
-        const chip = h(
+      ...values.map((sec) =>
+        h(
           "button",
           {
             type: "button",
@@ -363,20 +337,15 @@ function idleRender(prefs) {
             class: "chip",
             "data-sec": sec,
             "aria-label": sec ? `${sec} seconds` : "Off",
-            onclick: () =>
-              save((p) => {
-                p.idleTimeoutSec = sec;
-              }),
+            onclick: () => savePref("idleTimeoutSec", sec),
           },
           sec === 0 ? "Off" : sec < 60 ? `${sec} s` : `${sec / 60} min`,
-        );
-        idleChips.set(sec, chip);
-        return chip;
-      }),
+        ),
+      ),
     );
   }
-  for (const [sec, chip] of idleChips) {
-    const on = sec === saved;
+  for (const chip of idleGroup.children) {
+    const on = Number(chip.dataset.sec) === saved;
     chip.setAttribute("aria-checked", String(on));
     chip.tabIndex = on ? 0 : -1;
   }
@@ -403,10 +372,7 @@ const panicField = shortcutField({
   clearable: false,
   getValue: () => PebbleStore.prefs.panicHotkey,
   validate: (combo) => hotkeyProblem("panic", combo),
-  onSave: (combo) =>
-    save((p) => {
-      p.panicHotkey = combo;
-    }),
+  onSave: (combo) => savePref("panicHotkey", combo),
 });
 const toggleField = shortcutField({
   label: "Turn Pebble on or off",
@@ -414,18 +380,13 @@ const toggleField = shortcutField({
   clearable: true,
   getValue: () => PebbleStore.prefs.toggleHotkey,
   validate: (combo) => hotkeyProblem("toggle", combo),
-  onSave: (combo) =>
-    save((p) => {
-      p.toggleHotkey = combo;
-    }),
+  onSave: (combo) => savePref("toggleHotkey", combo),
 });
 $("coverShortcutMount").append(panicField.el);
 $("toggleMount").append(toggleField.el);
 
 // ---------- Pebble ----------
-const MAX_TIMERS = 3;
-const pebble = toggle("Show Pebble", "pebbleEnabled");
-$("pebbleMount").append(pebble.el);
+const { MAX_PEBBLE_TIMERS: MAX_TIMERS, MAX_PEBBLE_SECONDS } = WAB;
 const timerList = $("pebbleTimers");
 const timerAdd = $("pebbleTimerAdd");
 const timerError = $("pebbleTimersError");
@@ -444,8 +405,8 @@ function saveTimer(input) {
   const seconds = input.valueAsNumber;
   const timers = PebbleStore.prefs.pebbleTimers;
   const problem =
-    !Number.isInteger(seconds) || seconds < 1 || seconds > 3600
-      ? "Use a whole number from 1 to 3600."
+    !Number.isInteger(seconds) || seconds < 1 || seconds > MAX_PEBBLE_SECONDS
+      ? `Use a whole number from 1 to ${MAX_PEBBLE_SECONDS}.`
       : timers.some((value, i) => i !== index && value === seconds)
         ? "Each timer needs a different time."
         : "";
@@ -472,7 +433,7 @@ function renderTimers(timers) {
           h("input", {
             type: "number",
             min: 1,
-            max: 3600,
+            max: MAX_PEBBLE_SECONDS,
             step: 1,
             required: true,
             inputmode: "numeric",
@@ -553,7 +514,7 @@ $("pebbleResetPosition").addEventListener("click", async () => {
 });
 
 // ---------- Settings ----------
-const theme = segmented({
+bindChoice("themeMount", "theme", {
   label: "Theme",
   small: true,
   options: [
@@ -561,12 +522,7 @@ const theme = segmented({
     { value: "light", label: "Light", icon: "sun", title: "Light", ariaLabel: "Light" },
     { value: "dark", label: "Dark", icon: "moon", title: "Dark", ariaLabel: "Dark" },
   ],
-  onChange: (value) =>
-    save((p) => {
-      p.theme = value;
-    }),
 });
-$("themeMount").append(theme.el);
 
 // Backup format marker. Old backups import with it.
 const BACKUP_FORMAT = "pebble-settings";
@@ -663,59 +619,55 @@ $("version").textContent = `v${chrome.runtime.getManifest().version}`;
 function render() {
   const p = PebbleStore.prefs;
   const panic = PebbleStore.panic;
-  const summaries = groups.map((g) => WAB.groupSummary(p, g.id));
-  const groupsOn = summaries.filter((s) => s.active).length;
 
   $("master").checked = p.on;
   const [label, state] = describeState(p, panic);
   $("hero").dataset.state = state;
   $("powerLabel").textContent = label;
 
-  level.set(p.level);
-  $("groupsCount").textContent = `${groupsOn} of ${groups.length} groups on`;
-  groups.forEach((g, i) => {
-    const info = summaries[i];
-    g.el.dataset.on = String(info.active);
-    g.sw.set(info.active);
-    // The switch already says on or off; the chip only adds a partial count.
-    g.caption.textContent = info.active && info.on < info.total ? info.caption : "";
+  for (const [key, control] of choices) control.set(p[key]);
+  for (const [key, control] of Object.entries(switches)) control.set(p[key]);
+  let groupsOn = 0;
+  for (const g of groups) {
     const groupOff = !p.toggles[g.id];
+    let checked = 0;
     g.subs.dataset.disabled = String(groupOff);
     for (const { leaf, row, sw } of g.leaves) {
       const active = !!p.toggles[leaf.id];
+      if (active) checked++;
       sw.set(active);
       sw.disabled(groupOff);
       row.dataset.off = String(!active);
     }
-  });
-  pause.set(p.pauseVideoOnBlur);
-  resume.set(p.autoResumeVideo);
+    const active = !groupOff && checked > 0;
+    if (active) groupsOn++;
+    g.el.dataset.on = String(active);
+    g.sw.set(active);
+    g.caption.textContent = active && checked < g.leaves.length
+      ? `${checked} of ${g.leaves.length}`
+      : "";
+  }
+  $("groupsCount").textContent = `${groupsOn} of ${groups.length} groups on`;
+  const resume = switches.autoResumeVideo;
   resume.disabled(!p.pauseVideoOnBlur);
   resume.el.closest(".row")?.setAttribute("data-disabled", String(!p.pauseVideoOnBlur));
   $("resumeDesc").textContent = p.pauseVideoOnBlur
     ? "A paused video plays again when you reveal it."
     : "Needs “Pause blurred videos” on.";
 
-  mode.set(p.interactionMode);
   $("modeDesc").textContent = MODE_DESC[p.interactionMode];
   $("autoHideNote").textContent =
     p.autoHideSec === 0
       ? "Revealed items stay visible until you move away."
       : "A revealed item blurs again after this long. A video that is playing stays visible.";
   $("delayBlock").hidden = p.interactionMode !== "hover";
-  delay.set(p.revealDelayMode);
   customRow.hidden = p.revealDelayMode !== "custom";
   customDelay.set(p.revealDelayMs);
   customValue.replaceChildren(String(p.revealDelayMs), h("small", {}, "ms"));
-  autoHide.set(p.autoHideSec);
-
-  onLoad.set(p.coverOnLoad);
-  clickRelease.set(p.coverClickRelease);
   idleRender(p);
   panicField.update();
   toggleField.update();
 
-  pebble.set(p.pebbleEnabled);
   renderTimers(p.pebbleTimers);
   // Timer and position controls only matter while the helper is on.
   const pebbleOff = !p.pebbleEnabled;
@@ -723,7 +675,6 @@ function render() {
     card.dataset.disabled = String(pebbleOff);
     for (const el of card.querySelectorAll("input, button")) el.disabled = pebbleOff;
   }
-  theme.set(p.theme);
 
   const cover = $("panic");
   cover.setAttribute("aria-pressed", String(panic));

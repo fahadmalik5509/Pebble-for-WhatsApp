@@ -509,10 +509,21 @@ async function run() {
     },
   );
   await check(
-    "Screen cover cancels widget reveal and releasing cover cannot restore it",
+    "Screen cover blocks typing and releasing it cannot restore widget reveal",
     async () => {
       await ball.click();
       await revealed();
+      const composer = page.locator("#composer");
+      await composer.focus();
+      const draft = await composer.innerText();
+      await page.evaluate(() => {
+        window.coveredInputEvents = [];
+        for (const type of ["keydown", "keypress", "keyup", "beforeinput"]) {
+          document.addEventListener(type, (event) => {
+            window.coveredInputEvents.push(event.type);
+          }, { capture: true, once: true });
+        }
+      });
       await options.evaluate(() =>
         WAB.sendMessage({ type: "WAB_PANIC_ENGAGE" }),
       );
@@ -521,9 +532,11 @@ async function run() {
           getComputedStyle(document.documentElement, "::before")
             .backdropFilter === "blur(8px)",
       );
-      await options.evaluate(() =>
-        WAB.sendMessage({ type: "WAB_PANIC_RELEASE" }),
-      );
+      await page.keyboard.type("covered");
+      await page.keyboard.press("Enter");
+      assert.equal(await composer.innerText(), draft);
+      assert.deepEqual(await page.evaluate(() => window.coveredInputEvents), []);
+      await page.keyboard.press("Alt+x");
       await page.waitForFunction(
         () =>
           getComputedStyle(document.documentElement, "::before")

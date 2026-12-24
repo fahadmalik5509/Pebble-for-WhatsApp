@@ -16,17 +16,13 @@
     panic = false,
     pebble = null;
   let prefs = WAB.normalizePrefs(),
-    owner = null,
-    armed = null,
-    armX = 0,
-    armY = 0;
+    owner = null;
   let idleTimer = null,
     revealTimer = null,
     hideTimer = null,
     videoFrame = null,
     videoControlClick = false,
     holdTimer = null,
-    dwellTimer = null,
     holdTarget = null,
     holdPointer = null,
     holdX = 0,
@@ -43,9 +39,6 @@
   let blurredCache = new WeakMap();
   let blurCache = new WeakMap();
   let fallbackCache = new WeakMap();
-  let prevX = 0,
-    prevY = 0,
-    prevT = 0;
   const ANCHORS = [
     '[data-testid="msg-container"]',
     '[data-testid="cell-frame-container"]',
@@ -122,7 +115,6 @@
     clearTimeout(idleTimer);
     clearTimeout(hideTimer);
     clearTimeout(holdTimer);
-    clearTimeout(dwellTimer);
     clearTimeout(suppressClickTimer);
     cancelAnimationFrame(videoFrame);
     pebble?.destroy();
@@ -141,8 +133,8 @@
     for (const name of ["--wab-blur", "--wab-msg-halo"])
       root.style.removeProperty(name);
     root.classList.add("wab-off");
-    for (const leaf of WAB.LEAVES)
-      root.classList.remove(WAB.className(leaf.id));
+    for (const id of WAB.LEAF_IDS)
+      root.classList.remove(WAB.className(id));
   }
 
   function videos() {
@@ -226,32 +218,23 @@
     });
   }
 
-  function clearRevealState() {
+  function clearReveal() {
+    const previous = owner;
     clearTimeout(revealTimer);
     clearTimeout(hideTimer);
     revealTimer = null;
     hideTimer = null;
-    if (owner)
+    if (previous) {
       for (const name of [
         "--wab-reveal",
         "--wab-duration",
         "--wab-delay",
         "--wab-text-clip",
       ])
-        owner.style.removeProperty(name);
+        previous.style.removeProperty(name);
+      clearBlurCaches();
+    }
     owner = null;
-    armed = null;
-  }
-  function clearReveal() {
-    const previous = owner;
-    clearRevealState();
-    // Re-blur transitions invalidate reveal-period verdicts: a cached 0 blur
-    // would make the next hover miss a genuinely re-blurred element. Starting
-    // from no owner re-blurs nothing, so the warm caches survive.
-    if (previous !== null) clearBlurCaches();
-    // Clearing a reveal can only change video visibility inside the old
-    // owner, so the scan is skipped unless that owner holds a video or
-    // something is paused.
     if (
       (previous && (previous.matches("video") || previous.querySelector("video"))) ||
       pausedVideos.size
@@ -266,6 +249,7 @@
     holdPointer = null;
     holdRevealed = false;
     if (hadReveal) clearReveal();
+    return hadReveal;
   }
   function startHold(event) {
     if (!canReveal() || prefs.interactionMode !== "hold") return;
@@ -282,7 +266,7 @@
     holdTimer = setTimeout(() => {
       holdTimer = null;
       if (!alive() || !canReveal() || prefs.interactionMode !== "hold") return;
-      if (!holdTarget || holdTarget !== target) return;
+      if (holdTarget !== target) return;
       holdRevealed = true;
       reveal(target);
     }, HOLD_MS);
@@ -302,14 +286,7 @@
   }
   function endHold(event) {
     if (!holdTarget || event.pointerId !== holdPointer) return;
-    clearTimeout(holdTimer);
-    holdTimer = null;
-    const revealed = holdRevealed;
-    holdTarget = null;
-    holdPointer = null;
-    holdRevealed = false;
-    if (!revealed) return;
-    clearReveal();
+    if (!cancelHold()) return;
     // The click that follows a long press is part of the peek gesture, not an
     // action. A short click never sets this flag, so it still opens normally.
     suppressClick = true;
@@ -388,20 +365,18 @@
   // pointer instead of trusting only the event target's ancestors.
   // getComputedStyle forces style resolution, and the pointer pipeline calls
   // this many times per frame. Cache per element, briefly.
-  function blurPixels(element, now = performance.now()) {
+  function isRevealCandidate(element, now) {
+    // A revealed owner may sit below the pointer's hit target, e.g. an avatar
+    // beneath a clickable overlay. Keep it eligible after its filter clears.
+    if (element === owner) return true;
     const cached = blurCache.get(element);
     if (cached && now - cached.at < 150) return cached.value;
     const style = getComputedStyle(element);
-    let value = 0;
-    if (
-      style.filter !== "none" &&
+    const value =
       style.display !== "none" &&
       style.visibility !== "hidden" &&
-      style.opacity !== "0"
-    ) {
-      const match = /blur\(([\d.]+)px\)/.exec(style.filter);
-      value = match ? parseFloat(match[1]) : 0;
-    }
+      style.opacity !== "0" &&
+      Number(/blur\(([\d.]+)px\)/.exec(style.filter)?.[1]) > 0;
     blurCache.set(element, { at: now, value });
     return value;
   }
@@ -428,7 +403,7 @@
       const rect = element.getBoundingClientRect();
       // Geometry first: the point is inside at most one element per level, so
       // this prunes nearly every descendant before the blur style read.
-      if (!containsPoint(rect, x, y) || blurPixels(element, now) === 0) continue;
+      if (!containsPoint(rect, x, y) || !isRevealCandidate(element, now)) continue;
       const size = rect.width * rect.height;
       if (size < bestArea) {
         best = element;
@@ -437,9 +412,7 @@
     }
     return best ? { element: best, area: bestArea } : null;
   }
-  // The fallback scan visits whole sibling subtrees, so while the pointer is
-  // traveling it is skipped: it only matters once the pointer dwells.
-  function nearestBlurred(event, allowFallback = true) {
+  function nearestBlurred(event, allowFallback) {
     const target = event.target;
     if (!(target instanceof Element)) return null;
     const x = event.clientX,
@@ -450,6 +423,7 @@
     const cached = blurredCache.get(target);
     if (
       cached &&
+      cached.allowFallback === allowFallback &&
       now - cached.at < 120 &&
       Math.abs(x - cached.x) < 4 &&
       Math.abs(y - cached.y) < 4 &&
@@ -466,7 +440,7 @@
       node = node.parentElement
     ) {
       if (
-        blurPixels(node, now) > 0 &&
+        isRevealCandidate(node, now) &&
         containsPoint(node.getBoundingClientRect(), x, y)
       ) {
         value = node;
@@ -497,8 +471,7 @@
         fallbackCache.set(target, { at: now2, x, y, value });
       }
     }
-    // A blurred painted sibling below an overlay. Travel-gated: the overlay
-    // case is a dwell case, so this scan runs only when the pointer is slow.
+    // A blurred painted sibling below an overlay.
     if (!value && allowFallback) {
       let node = target;
       for (
@@ -516,7 +489,7 @@
           const rect = sibling.getBoundingClientRect();
           const size = rect.width * rect.height;
           if (size > MAX_FALLBACK_AREA || !containsPoint(rect, x, y)) continue;
-          if (size < bestArea && blurPixels(sibling, now) > 0) {
+          if (size < bestArea && isRevealCandidate(sibling, now)) {
             best = sibling;
             bestArea = size;
           }
@@ -530,12 +503,12 @@
         if (value) break;
       }
     }
-    blurredCache.set(target, { x, y, at: now, value });
+    blurredCache.set(target, { x, y, at: now, value, allowFallback });
     return value;
   }
   // Identity/caption in the status header are their own reveal targets even
   // though they sit inside the full-screen media layer.
-  function revealOwner(event, allowFallback = true) {
+  function revealOwner(event) {
     // The fallback scans can only change the outcome when no anchor was
     // found, so the anchor is computed first and gates them.
     const anchor = outermostOwner(event.target);
@@ -601,7 +574,6 @@
   function applyPrefs(value) {
     prefs = WAB.normalizePrefs(value);
     clearBlurCaches();
-    clearTimeout(dwellTimer);
     const blur = WAB.blurFor(prefs);
     root.classList.toggle("wab-off", !prefs.on);
     root.style.setProperty("--wab-blur", `${blur}px`);
@@ -614,10 +586,10 @@
       presets: prefs.pebbleTimers,
     });
     // One class per leaf surface; CSS keys on exactly that class.
-    for (const leaf of WAB.LEAVES)
+    for (const id of WAB.LEAF_IDS)
       root.classList.toggle(
-        WAB.className(leaf.id),
-        !(prefs.on && WAB.leafActive(prefs, leaf.id)),
+        WAB.className(id),
+        !(prefs.on && WAB.leafActive(prefs, id)),
       );
     clearReveal();
     // The idle deadline may have changed with these settings.
@@ -630,9 +602,7 @@
     clearTimeout(idleTimer);
     idleTimer = null;
     if (on) {
-      cancelHold();
-      clearPeek();
-      clearReveal();
+      clearAwayState();
       return;
     }
     syncVideos();
@@ -646,16 +616,7 @@
     "pointermove",
     (event) => {
       resetIdle();
-      clearTimeout(dwellTimer);
       moveHold(event);
-      // Pointer speed gate: the fallback scan (overlay/avatar discovery) is a
-      // dwell case, so it is skipped while the pointer is traveling fast.
-      const now2 = performance.now();
-      const moved = Math.hypot(event.clientX - prevX, event.clientY - prevY);
-      const fast = prevT > 0 && moved / Math.max(1, now2 - prevT) > 1.2;
-      prevX = event.clientX;
-      prevY = event.clientY;
-      prevT = now2;
       if (!canReveal() || prefs.interactionMode !== "hover") return;
       // Inside the already-revealed owner the reveal target cannot change,
       // except in the status viewer where the surround logic needs the walk.
@@ -665,47 +626,11 @@
         !owner.closest(STATUS_PLAYER)
       )
         return;
-      const target = revealOwner(event, !fast);
-      if (target && !statusMediaTarget(target, event)) {
-        clearReveal();
-        return;
-      }
-      if (target === owner) return;
-      if (owner) clearReveal();
-      if (!target) {
-        armed = null;
-        if (fast) {
-          // The travel gate deferred the fallback scan; run it once the
-          // pointer stops for 40 ms, so stopping on the avatar case still
-          // arms the reveal like a normal hover would.
-          const dwellTarget = event.target;
-          const dwellX = event.clientX;
-          const dwellY = event.clientY;
-          clearTimeout(dwellTimer);
-          dwellTimer = setTimeout(() => {
-            dwellTimer = null;
-            if (!alive() || !canReveal() || prefs.interactionMode !== "hover")
-              return;
-            if (!dwellTarget.isConnected || owner) return;
-            const found = revealOwner(
-              { target: dwellTarget, clientX: dwellX, clientY: dwellY },
-              true,
-            );
-            if (found) {
-              armed = found;
-              armX = dwellX;
-              armY = dwellY;
-            }
-          }, 40);
-        }
-        return;
-      }
-      if (armed !== target) {
-        armed = target;
-        armX = event.clientX;
-        armY = event.clientY;
-      } else if (Math.hypot(event.clientX - armX, event.clientY - armY) > 3)
-        reveal(target);
+      const target = revealOwner(event);
+      // The existing CSS delay keeps the item blurred until the hover matures.
+      if (!target || !statusMediaTarget(target, event)) {
+        if (owner) clearReveal();
+      } else if (target !== owner) reveal(target);
     },
     { capture: true, passive: true },
   );
@@ -749,22 +674,12 @@
       type,
       () => {
         // Disabled or panicked: idle cover is irrelevant and nothing can be
-        // armed, held or revealed.
+        // held or revealed.
         if (!prefs.on || panic) return;
         resetIdle();
-        // Nothing armed, held or revealed means scrolling cannot change any
-        // extension state, so the whole cancel path is skipped.
-        if (owner === null && armed === null && holdTimer === null && holdTarget === null)
-          return;
-        if (owner === null && holdTarget === null && holdTimer === null) {
-          // Only a pending arm: scrolling kills it without the full teardown.
-          armed = null;
-          return;
-        }
+        if (owner === null && holdTarget === null) return;
         cancelHold();
-        const needsSync = owner !== null;
-        clearRevealState();
-        if (needsSync) syncVideos();
+        if (owner) clearReveal();
       },
       { capture: true, passive: true },
     );
@@ -773,7 +688,6 @@
     "pointerdown",
     (event) => {
       resetIdle();
-      clearTimeout(dwellTimer);
       if (owner && outermostOwner(event.target) !== owner) clearReveal();
       startHold(event);
     },
@@ -797,7 +711,6 @@
   );
   listen(document, "pointerleave", (event) => {
     if (!event.relatedTarget) {
-      clearTimeout(dwellTimer);
       cancelHold();
       clearReveal();
     }
@@ -809,31 +722,41 @@
     else resetIdle();
   });
 
+  function blockInput(event) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }
+  for (const type of ["keypress", "keyup", "beforeinput"])
+    listen(
+      window,
+      type,
+      (event) => {
+        if (panic) blockInput(event);
+      },
+      { capture: true },
+    );
   listen(
     window,
     "keydown",
     (event) => {
       resetIdle();
-      // Every valid hotkey carries Ctrl, Alt or Meta, so ordinary typing
-      // skips the combo parsing entirely.
-      if (!event.ctrlKey && !event.altKey && !event.metaKey) return;
-      const combo = WAB.eventHotkey(event);
+      const combo =
+        event.ctrlKey || event.altKey || event.metaKey
+          ? WAB.eventHotkey(event)
+          : null;
       if (combo && combo === prefs.toggleHotkey) {
-        if (!event.repeat) {
-          event.preventDefault();
-          event.stopPropagation();
+        if (!event.repeat || panic) blockInput(event);
+        if (!event.repeat)
           send({ type: "WAB_TOGGLE_KEY", combo }).catch(report);
-        }
         return;
       }
-      if (combo === prefs.panicHotkey) {
+      if (combo && combo === prefs.panicHotkey) {
+        blockInput(event);
         clearPeek();
-        event.preventDefault();
-        event.stopPropagation();
         // Auto-repeat must not re-send the toggle: holding the hotkey would
         // strobe the cover on and off instead of latching it.
         if (!event.repeat) send({ type: "WAB_PANIC_KEY", combo }).catch(report);
-      }
+      } else if (panic) blockInput(event);
     },
     { capture: true },
   );

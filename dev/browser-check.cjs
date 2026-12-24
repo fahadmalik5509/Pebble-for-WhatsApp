@@ -293,7 +293,7 @@ const pendingPage = /* HTML */ `<!doctype html><meta charset="utf-8" /><title>
   </title>
   <link rel="stylesheet" href="/css/base.css" /><link
     rel="stylesheet"
-    href="/css/features/media.css"
+    href="/css/features.css"
   />
   <style>
     body {

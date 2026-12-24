@@ -2,254 +2,70 @@
 
 // Shared settings model for the worker, content script and every extension page.
 globalThis.WAB = (() => {
-  const LEVELS = ["low", "medium", "high"];
 
   // One strength per level, shared by every surface and the page cover.
   const LEVEL_BLUR = { low: 4, medium: 8, high: 16 };
+  const LEVELS = Object.keys(LEVEL_BLUR);
   const blurFor = (prefs) => LEVEL_BLUR[prefs.level] ?? LEVEL_BLUR.medium;
 
-  // Surfaces are a two-level tree: each group has one or more leaves. A group
-  // with no children is itself a leaf. Every leaf owns exactly one
-  // `wab-off-<leaf>` class; groups are only control structure and never emit
-  // CSS classes. Node ids are the storage and CSS contract, so they never move.
+  // IDs and ordering are shared by storage, CSS and the popup.
+  function group(id, icon, label, desc, leaves, on = true) {
+    const children = leaves.map(([id, label, desc]) => ({ id, label, desc, on: true }));
+    return { id, icon, label, desc, on, children };
+  }
   const GROUPS = [
-    {
-      id: "messages",
-      icon: "message-square",
-      label: "Messages",
-      desc: "Chat text, previews and replies",
-      on: true,
-      children: [
-        {
-          id: "messages_text",
-          label: "Message text",
-          desc: "Text, captions and polls",
-          on: true,
-        },
-        {
-          id: "previews",
-          label: "Chat previews",
-          desc: "The last message under each chat",
-          on: true,
-        },
-        {
-          id: "messages_out",
-          label: "Your own messages",
-          desc: "Messages you sent",
-          on: true,
-        },
-        {
-          id: "messages_senders",
-          label: "Sender names",
-          desc: "Names above group messages",
-          on: true,
-        },
-        {
-          id: "messages_cards",
-          label: "Contact cards",
-          desc: "Contacts shared in chats",
-          on: true,
-        },
-        {
-          id: "messages_reply",
-          label: "Reply preview",
-          desc: "The quote above the message box",
-          on: true,
-        },
-        {
-          id: "messages_status",
-          label: "Status text",
-          desc: "Text statuses and captions",
-          on: true,
-        },
-      ],
-    },
-    {
-      id: "media",
-      icon: "image",
-      label: "Photos & videos",
-      desc: "Images, videos, GIFs and stickers",
-      on: true,
-      children: [
-        {
-          id: "media_photos",
-          label: "Photos",
-          desc: "Images and quoted photos",
-          on: true,
-        },
-        {
-          id: "media_videos",
-          label: "Videos & GIFs",
-          desc: "Previews and playback",
-          on: true,
-        },
-        {
-          id: "media_stickers",
-          label: "Stickers",
-          desc: "Sticker messages",
-          on: true,
-        },
-        {
-          id: "media_voice",
-          label: "Voice & audio",
-          desc: "Voice notes and audio files",
-          on: true,
-        },
-        {
-          id: "media_maps",
-          label: "Locations",
-          desc: "Shared map previews",
-          on: true,
-        },
-        {
-          id: "media_viewer",
-          label: "Gallery & viewer",
-          desc: "Info panel media and the full-screen viewer",
-          on: true,
-        },
-        {
-          id: "media_status",
-          label: "Status photos & videos",
-          desc: "Photos and videos in Status",
-          on: true,
-        },
-      ],
-    },
-    {
-      id: "links",
-      icon: "link",
-      label: "Links",
-      desc: "Link cards and web addresses",
-      on: true,
-      children: [
-        {
-          id: "links_previews",
-          label: "Link cards",
-          desc: "Title, address and summary",
-          on: true,
-        },
-        {
-          id: "links_inline",
-          label: "Links in messages",
-          desc: "Web addresses inside messages",
-          on: true,
-        },
-        {
-          id: "links_gallery",
-          label: "Links tab",
-          desc: "Links tab in the info panel",
-          on: true,
-        },
-      ],
-    },
-    {
-      id: "docs",
-      icon: "file-text",
-      label: "Documents",
-      desc: "File names and previews",
-      on: true,
-      children: [
-        {
-          id: "docs_chat",
-          label: "In chats",
-          desc: "Document cards in conversations",
-          on: true,
-        },
-        {
-          id: "docs_gallery",
-          label: "Docs tab",
-          desc: "Docs tab in the info panel",
-          on: true,
-        },
-      ],
-    },
-    {
-      id: "input",
-      icon: "pencil-line",
-      label: "Typing",
-      desc: "What you write and search for",
-      on: true,
-      children: [
-        {
-          id: "input_chat",
-          label: "Message box",
-          desc: "What you're typing",
-          on: true,
-        },
-        {
-          id: "input_search",
-          label: "Search",
-          desc: "Text you search for",
-          on: true,
-        },
-      ],
-    },
-    {
-      id: "names",
-      icon: "contact-round",
-      label: "Names",
-      desc: "Contacts and groups, not your own",
-      on: false,
-      children: [
-        {
-          id: "names_list",
-          label: "Chat list & dialogs",
-          desc: "Names in lists and forward menus",
-          on: true,
-        },
-        {
-          id: "names_header",
-          label: "Chat header",
-          desc: "The open chat's name",
-          on: true,
-        },
-        {
-          id: "names_info",
-          label: "Info panel",
-          desc: "Name, number and about",
-          on: true,
-        },
-      ],
-    },
-    {
-      id: "pics",
-      icon: "circle-user-round",
-      label: "Profile photos",
-      desc: "Photos and letter avatars, not your own",
-      on: false,
-      children: [
-        {
-          id: "pics_list",
-          label: "Chat list & dialogs",
-          desc: "Photos in lists and menus",
-          on: true,
-        },
-        {
-          id: "pics_header",
-          label: "Chat header",
-          desc: "The open chat's photo",
-          on: true,
-        },
-        {
-          id: "pics_info",
-          label: "Info panel",
-          desc: "Profile photo and participants",
-          on: true,
-        },
-      ],
-    },
+    group("messages", "message-square", "Messages", "Chat text, previews and replies", [
+      ["messages_text", "Message text", "Text, captions and polls"],
+      ["previews", "Chat previews", "The last message under each chat"],
+      ["messages_out", "Your own messages", "Messages you sent"],
+      ["messages_senders", "Sender names", "Names above group messages"],
+      ["messages_cards", "Contact cards", "Contacts shared in chats"],
+      ["messages_reply", "Reply preview", "The quote above the message box"],
+      ["messages_status", "Status text", "Text statuses and captions"],
+    ]),
+    group("media", "image", "Photos & videos", "Images, videos, GIFs and stickers", [
+      ["media_photos", "Photos", "Images and quoted photos"],
+      ["media_videos", "Videos & GIFs", "Previews and playback"],
+      ["media_stickers", "Stickers", "Sticker messages"],
+      ["media_voice", "Voice & audio", "Voice notes and audio files"],
+      ["media_maps", "Locations", "Shared map previews"],
+      ["media_viewer", "Gallery & viewer", "Info panel media and the full-screen viewer"],
+      ["media_status", "Status photos & videos", "Photos and videos in Status"],
+    ]),
+    group("links", "link", "Links", "Link cards and web addresses", [
+      ["links_previews", "Link cards", "Title, address and summary"],
+      ["links_inline", "Links in messages", "Web addresses inside messages"],
+      ["links_gallery", "Links tab", "Links tab in the info panel"],
+    ]),
+    group("docs", "file-text", "Documents", "File names and previews", [
+      ["docs_chat", "In chats", "Document cards in conversations"],
+      ["docs_gallery", "Docs tab", "Docs tab in the info panel"],
+    ]),
+    group("input", "pencil-line", "Typing", "What you write and search for", [
+      ["input_chat", "Message box", "What you're typing"],
+      ["input_search", "Search", "Text you search for"],
+    ]),
+    group("names", "contact-round", "Names", "Contacts and groups, not your own", [
+      ["names_list", "Chat list & dialogs", "Names in lists and forward menus"],
+      ["names_header", "Chat header", "The open chat's name"],
+      ["names_info", "Info panel", "Name, number and about"],
+    ], false),
+    group("pics", "circle-user-round", "Profile photos", "Photos and letter avatars, not your own", [
+      ["pics_list", "Chat list & dialogs", "Photos in lists and menus"],
+      ["pics_header", "Chat header", "The open chat's photo"],
+      ["pics_info", "Info panel", "Profile photo and participants"],
+    ], false),
   ];
   const GROUP = Object.fromEntries(GROUPS.map((group) => [group.id, group]));
-  const LEAVES = GROUPS.flatMap((group) =>
-    (group.children?.length ? group.children : [group]).map((node) => ({
-      ...node,
-      group: group.id,
-      sub: !!group.children?.length,
-    })),
+  const TOGGLES = GROUPS.flatMap((group) => [group, ...group.children]);
+  const LEAF_GROUP = Object.fromEntries(
+    GROUPS.flatMap(({ id, children }) => children.map((child) => [child.id, id])),
   );
-  const LEAF = Object.fromEntries(LEAVES.map((leaf) => [leaf.id, leaf]));
+  const LEAF_IDS = Object.keys(LEAF_GROUP);
 
   const DEFAULT_PANIC = "Alt+X";
+  const MAX_PEBBLE_TIMERS = 3;
+  const MAX_PEBBLE_SECONDS = 3600;
 
   const object = (value) =>
     value && typeof value === "object" && !Array.isArray(value) ? value : {};
@@ -268,48 +84,21 @@ globalThis.WAB = (() => {
 
   // Configuration state, independent of the main power switch.
   function leafActive(prefs, id) {
-    const leaf = LEAF[id];
-    return (
-      !!leaf &&
-      !!prefs.toggles[leaf.group] &&
-      (!leaf.sub || !!prefs.toggles[leaf.id])
-    );
-  }
-  function groupSummary(prefs, id) {
-    const group = GROUP[id];
-    if (!group) return { active: false, on: 0, total: 0, caption: "Off" };
-    const hasChildren = !!group.children?.length;
-    const total = hasChildren ? group.children.length : 1;
-    const on = hasChildren
-      ? group.children.filter((child) => prefs.toggles[child.id]).length
-      : prefs.toggles[id]
-        ? 1
-        : 0;
-    const active = !!prefs.toggles[id] && on > 0;
-    return {
-      active,
-      on,
-      total,
-      caption: active ? (on < total ? `${on} of ${total}` : "On") : "Off",
-    };
+    return Object.hasOwn(LEAF_GROUP, id) &&
+      !!prefs.toggles[LEAF_GROUP[id]] && !!prefs.toggles[id];
   }
   function setGroup(prefs, id, on) {
-    const group = GROUP[id];
-    if (!group) return;
+    if (!Object.hasOwn(GROUP, id)) return;
+    const { children } = GROUP[id];
     // Turning a master on must never leave every child off.
-    if (
-      on &&
-      group.children?.length &&
-      !group.children.some((child) => prefs.toggles[child.id])
-    )
-      for (const child of group.children) prefs.toggles[child.id] = true;
+    if (on && !children.some((child) => prefs.toggles[child.id]))
+      for (const child of children) prefs.toggles[child.id] = true;
     prefs.toggles[id] = on;
   }
   function setLeaf(prefs, id, on) {
-    const leaf = LEAF[id];
-    if (!leaf) return;
+    if (!Object.hasOwn(LEAF_GROUP, id)) return;
     prefs.toggles[id] = on;
-    if (on) prefs.toggles[leaf.group] = true;
+    if (on) prefs.toggles[LEAF_GROUP[id]] = true;
   }
   const revealDelay = (prefs) =>
     prefs.revealDelayMode === "instant"
@@ -382,13 +171,12 @@ globalThis.WAB = (() => {
               .filter(
                 (seconds) =>
                   typeof seconds === "number" &&
-                  Number.isFinite(seconds) &&
                   seconds >= 1 &&
-                  seconds <= 3600,
+                  seconds <= MAX_PEBBLE_SECONDS,
               )
               .map(Math.round),
           ),
-        ].slice(0, 3);
+        ].slice(0, MAX_PEBBLE_TIMERS);
   function normalizePrefs(value) {
     const raw = object(value),
       toggles = object(raw.toggles);
@@ -400,18 +188,8 @@ globalThis.WAB = (() => {
       level: LEVELS.includes(raw.level) ? raw.level : "medium",
       toggles: {},
     };
-    for (const group of GROUPS) {
-      out.toggles[group.id] =
-        typeof toggles[group.id] === "boolean"
-          ? toggles[group.id]
-          : group.on;
-      for (const child of group.children || []) {
-        out.toggles[child.id] =
-          typeof toggles[child.id] === "boolean"
-            ? toggles[child.id]
-            : child.on;
-      }
-    }
+    for (const { id, on } of TOGGLES)
+      out.toggles[id] = typeof toggles[id] === "boolean" ? toggles[id] : on;
     Object.assign(out, {
       pauseVideoOnBlur: raw.pauseVideoOnBlur !== false,
       autoResumeVideo: raw.autoResumeVideo !== false,
@@ -449,16 +227,15 @@ globalThis.WAB = (() => {
 
   return {
     LEVELS,
-    GROUP,
-    LEAVES,
-    ORDER: GROUPS.map((group) => group.id),
+    GROUPS,
+    LEAF_IDS,
     DEFAULT_PANIC,
+    MAX_PEBBLE_TIMERS,
+    MAX_PEBBLE_SECONDS,
     AUTO_HIDE_CHOICES,
-    DEFAULTS: normalizePrefs({}),
     className,
     blurFor,
     leafActive,
-    groupSummary,
     setGroup,
     setLeaf,
     revealDelay,

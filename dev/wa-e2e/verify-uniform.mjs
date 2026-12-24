@@ -11,7 +11,7 @@ await page.evaluate(() =>
   document.documentElement.style.setProperty("--wab-duration", "0s"),
 );
 const leaves = [
-  "messages_text", "messages_out", "messages_senders", "messages_cards",
+  "messages_text", "previews", "messages_out", "messages_senders", "messages_cards",
   "messages_reply", "messages_status", "media_photos", "media_videos",
   "media_stickers", "media_voice", "media_maps", "media_viewer",
   "media_status", "links_previews", "links_inline", "links_gallery",
@@ -30,47 +30,87 @@ const base = {
   pebbleEnabled: false,
   pauseVideoOnBlur: false,
 };
-const filterOf = (selector) =>
-  page.evaluate((selector) => {
-    const el = document.querySelector(selector);
-    return el ? getComputedStyle(el).filter : null;
-  }, selector);
-const probe = async () => ({
-  root: await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--wab-blur").trim()),
-  preview: await filterOf('[data-testid="cell-frame-secondary"] > :first-child'),
-  name: await filterOf('#pane-side div[role="row"]:not(:has([data-testid="message-yourself-row"])) [data-testid="cell-frame-title"]'),
-  message: await filterOf('#main [data-testid="msg-container"] span.selectable-text'),
-  photo: await filterOf('#main [data-testid="image-thumb"] img'),
-  doc: await filterOf('#main [data-testid="document-thumb"]'),
-  link: await filterOf('#main [data-testid="msg-container"] a[href]'),
-  avatar: await filterOf('#pane-side div[role="row"] img[alt]'),
-});
+const chatRows = '#pane-side [data-testid="cell-frame-container"]:not(:has([data-testid="message-yourself-row"]))';
+const message = '#main [data-testid="msg-container"]';
+const surfaces = {
+  preview: ["previews", `${chatRows} [data-testid="cell-frame-secondary"] > :first-child:not([role="gridcell"])`, "message"],
+  name: ["names_list", `${chatRows} [data-testid="cell-frame-title"]`, "message"],
+  message: ["messages_text", `${message} :is([data-testid~="selectable-text"], span.selectable-text)`, "preview"],
+  photo: ["media_photos", `${message} [data-testid~="image-thumb"] img`, "preview"],
+  doc: ["docs_chat", `${message} [data-testid*="document"]`, "preview"],
+  link: ["links_inline", `${message} a[href]`, "preview"],
+  avatar: ["pics_list", `${chatRows} :is(img[alt]:not([data-testid]):not([data-plain-text]):not([class*="emoji"]), svg:has(image), svg:has(foreignObject))`, "message"],
+};
+const sample = (name) => page.locator(`:is(${surfaces[name][1]}):visible`).first();
+async function expectBlur(name, px, phase) {
+  const target = await sample(name).elementHandle({ timeout: 5000 }).catch((cause) => {
+    throw new Error(`Required live sample is missing: ${name}`, { cause });
+  });
+  try {
+    await page.waitForFunction(({ target, px }) => {
+      if (!target.isConnected) return false;
+      let blur = 0;
+      for (let node = target; node; node = node.parentElement) {
+        const match = /blur\(([\d.]+)px\)/.exec(getComputedStyle(node).filter);
+        if (match) blur = Math.max(blur, Number(match[1]));
+      }
+      return blur === px;
+    }, { target, px }, { timeout: 5000 });
+  } catch (cause) {
+    throw new Error(`${phase}: ${name} did not reach ${px}px of blur`, { cause });
+  } finally {
+    await target.dispose();
+  }
+}
 
 await setPrefs(context, base);
 await page.bringToFront();
 await page.waitForTimeout(500);
-await page.locator('button[aria-label="Chats"]').first().evaluate((el) => el.click()).catch(() => {});
+await page.evaluate(() => document.querySelector('button[aria-label="Chats"]')?.click());
 await page.waitForTimeout(400);
 await openChat(page, chat);
 await page.waitForTimeout(900);
 await page.mouse.move(6, 4);
 await page.waitForTimeout(300);
 
-for (const [level, px] of [["low", 4], ["medium", 8], ["high", 16]]) {
-  await setPrefs(context, { level });
-  await page.waitForTimeout(1500);
-  const actual = await probe();
-  console.log("LEVEL", level, JSON.stringify(actual));
-  assert.equal(actual.root, `${px}px`);
-  for (const key of ["preview", "name", "message", "photo", "doc", "link", "avatar"]) {
-    if (actual[key] !== null && actual[key] !== "none")
-      assert.equal(actual[key], `blur(${px}px)`, `${key} at ${level}`);
+try {
+  for (const [level, px] of [["low", 4], ["medium", 8], ["high", 16]]) {
+    await setPrefs(context, { level });
+    for (const name of Object.keys(surfaces)) await expectBlur(name, px, level);
+    const root = await page.evaluate(() =>
+      getComputedStyle(document.documentElement).getPropertyValue("--wab-blur").trim(),
+    );
+    assert.equal(root, `${px}px`);
+    console.log(`PASS all live samples at ${level} strength`);
   }
+
+  for (const [name, [leaf, , peer]] of Object.entries(surfaces)) {
+    // Isolate the switches so, for example, message-text blur can't mask a
+    // broken inline-link switch. The peer uses a separate reveal owner.
+    const enabled = new Set([leaf, surfaces[peer][0], "messages_out"]);
+    await setPrefs(context, {
+      level: "medium",
+      toggles: Object.fromEntries(leaves.map((id) => [id, enabled.has(id)])),
+    });
+    await expectBlur(name, 8, "switch on");
+    await setPrefs(context, { toggles: { [leaf]: false } });
+    await expectBlur(name, 0, "switch off");
+    await expectBlur(peer, 8, "unrelated switch");
+    await setPrefs(context, { toggles: { [leaf]: true } });
+    await expectBlur(name, 8, "switch back on");
+    await sample(name).hover({ timeout: 5000 });
+    await expectBlur(name, 0, "stationary hover");
+    await expectBlur(peer, 8, "unrelated hover target");
+    await page.mouse.move(6, 4);
+    await expectBlur(name, 8, "pointer left");
+    console.log(`PASS ${name}: switch, hover isolation, and re-blur`);
+  }
+} finally {
+  await setPrefs(context, base);
 }
 
 // The popup offers one shared strength with three choices, never per surface.
 // Pixel values appear only on those three strength choices.
-await setPrefs(context, { level: "medium" });
 await page.waitForTimeout(800);
 const popup = await context.newPage();
 await popup.setViewportSize({ width: 420, height: 700 });
@@ -97,37 +137,28 @@ assert.equal(popupState.hasPreview, false);
 assert.equal(popupState.ranges, 1);
 await shot(popup, "popup-uniform");
 
-const options = await context.newPage();
-await options.setViewportSize({ width: 1400, height: 950 });
-await options.goto(`chrome-extension://${EXT_ID}/popup/popup.html`);
-await options.waitForTimeout(1000);
-const optionsState = await options.evaluate(() => ({
-  hasStrengthCopy: /Blur strength|Cover strength|Blur amount|Custom strength/.test(document.body.innerText),
-  strengthNodes: document.querySelectorAll(".strength, .level-reset, .dot-custom").length,
-  copy: !/Same for everything/.test(document.body.innerText),
-  hasCover: !!document.getElementById("idleSelect") && !!document.getElementById("onLoadMount"),
-  hasRules: /Custom rules/i.test(document.body.innerText),
-}));
-console.log("OPTIONS", JSON.stringify(optionsState));
-assert.equal(optionsState.hasStrengthCopy, false);
-assert.equal(optionsState.strengthNodes, 0);
-assert.equal(optionsState.copy, false);
-assert.equal(optionsState.hasCover, true);
-assert.equal(optionsState.hasRules, false);
-await shot(options, "options-uniform");
+const coverTab = await context.newPage();
+await coverTab.setViewportSize({ width: 420, height: 700 });
+await coverTab.goto(`chrome-extension://${EXT_ID}/popup/popup.html#cover`);
+await coverTab.waitForFunction(() => PebbleStore.ready);
+const coverPane = coverTab.locator("#pane-cover");
+assert.equal(await coverPane.isVisible(), true);
+assert.equal(await coverPane.locator("#idleMount, #onLoadMount").count(), 2);
+assert.equal(await coverPane.locator('#levelMount, input[type="range"]').count(), 0);
+await shot(coverTab, "options-uniform");
 
 // Every cover path uses the same shared value.
 const backdrop = () => page.evaluate(() => ({
   before: getComputedStyle(document.documentElement, "::before").backdropFilter,
   after: getComputedStyle(document.documentElement, "::after").backdropFilter,
 }));
-await options.evaluate(() => chrome.runtime.sendMessage({ type: "WAB_PANIC_ENGAGE" }));
+await coverTab.evaluate(() => chrome.runtime.sendMessage({ type: "WAB_PANIC_ENGAGE" }));
 await page.bringToFront();
 await page.waitForTimeout(500);
 const panic = await backdrop();
 console.log("PANIC", JSON.stringify(panic));
 assert.equal(panic.before, "blur(8px)");
-await options.evaluate(() => chrome.runtime.sendMessage({ type: "WAB_PANIC_RELEASE" }));
+await coverTab.evaluate(() => chrome.runtime.sendMessage({ type: "WAB_PANIC_RELEASE" }));
 await page.waitForTimeout(400);
 
 await setPrefs(context, { idleTimeoutSec: 1 });
@@ -141,7 +172,7 @@ await page.waitForTimeout(400);
 const stillCovered = await backdrop();
 console.log("IDLE STILL COVERED", JSON.stringify(stillCovered));
 assert.equal(stillCovered.before, "blur(8px)");
-await options.evaluate(() => chrome.runtime.sendMessage({ type: "WAB_PANIC_RELEASE" }));
+await coverTab.evaluate(() => chrome.runtime.sendMessage({ type: "WAB_PANIC_RELEASE" }));
 await page.waitForTimeout(400);
 const cleared = await backdrop();
 console.log("IDLE CLEARED", JSON.stringify(cleared));
@@ -150,6 +181,6 @@ await setPrefs(context, { idleTimeoutSec: 0, level: "medium" });
 await page.waitForTimeout(300);
 
 await popup.close();
-await options.close();
+await coverTab.close();
 console.log("UNIFORM STRENGTH PASS");
 process.exit(0);

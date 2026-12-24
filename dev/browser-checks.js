@@ -71,7 +71,6 @@ document.getElementById("run").onclick = async () => {
   const reveal = async (element) => {
     c.document.getElementById("composer").focus();
     move(element, 10);
-    move(element, 16);
     await wait(100);
   };
 
@@ -136,11 +135,12 @@ document.getElementById("run").onclick = async () => {
       () =>
         hub.clipboard && JSON.parse(hub.clipboard).format === "pebble-settings",
     );
+    const defaults = p.WAB.normalizePrefs();
     await check(
       "Pebble defaults and custom timer presets survive preference normalization",
       () =>
-        p.WAB.DEFAULTS.pebbleEnabled === true &&
-        JSON.stringify(p.WAB.DEFAULTS.pebbleTimers) === "[5,10,15]" &&
+        defaults.pebbleEnabled === true &&
+        JSON.stringify(defaults.pebbleTimers) === "[5,10,15]" &&
         JSON.stringify(
           p.WAB.normalizePrefs({ pebbleTimers: [] }).pebbleTimers,
         ) === "[]" &&
@@ -149,15 +149,16 @@ document.getElementById("run").onclick = async () => {
             .pebbleTimers,
         ) === "[5,10,15]",
     );
+    const messages = p.WAB.GROUPS.find((group) => group.id === "messages");
     await check(
       "Chat previews live under Messages",
       () =>
-        p.WAB.ORDER.length === 7 &&
-        p.WAB.GROUP.messages.children.some(
+        p.WAB.GROUPS.length === 7 &&
+        messages?.children.some(
           (child) => child.id === "previews",
         ) &&
         p.WAB.normalizePrefs({ features: { messages: true } }).toggles
-          .messages === p.WAB.GROUP.messages.on,
+          .messages === messages.on,
     );
     await check(
       "Toggle masters preserve child choices and seed a dead group",
@@ -186,7 +187,7 @@ document.getElementById("run").onclick = async () => {
         p.WAB.setGroup(state, "messages", false);
         p.WAB.setLeaf(state, "previews", false);
         p.WAB.setGroup(state, "messages", true);
-        const seeded = p.WAB.GROUP.messages.children.every(
+        const seeded = messages.children.every(
           (child) => state.toggles[child.id] === true,
         );
         return forced && preserved && kept && seeded;
@@ -745,7 +746,7 @@ document.getElementById("run").onclick = async () => {
       }
       await reveal(pair.chat);
       await check(
-        "Hover reveals and resumes only the chat video",
+        "One pointer move reveals and resumes only the chat video",
         () =>
           !pair.chat.paused &&
           clear(pair.chat) &&

@@ -9,19 +9,15 @@ globalThis.PebbleStore = (() => {
     ready = false,
     dirty = false,
     pending = 0;
-  const listeners = new Set(),
-    statusListeners = new Set();
+  let onChange, onStatus;
   const emit = () => {
-    for (const fn of listeners)
-      try {
-        fn();
-      } catch (error) {
-        console.error(error);
-      }
+    try {
+      onChange?.();
+    } catch (error) {
+      console.error(error);
+    }
   };
-  const status = (state, message = "") => {
-    for (const fn of statusListeners) fn(state, message);
-  };
+  const status = (state, message = "") => onStatus?.(state, message);
   const applyTheme = () => {
     document.documentElement.dataset.theme = prefs.theme;
   };
@@ -42,14 +38,14 @@ globalThis.PebbleStore = (() => {
   function set(mutator, { persist = true } = {}) {
     const next = structuredClone(prefs);
     mutator(next);
+    edit(next, persist);
+  }
+  function edit(next, persist) {
     prefs = WAB.normalizePrefs(next);
     dirty = true;
     applyTheme();
     emit();
     if (persist) flush();
-  }
-  function replace(value) {
-    set((draft) => Object.assign(draft, WAB.normalizePrefs(value)));
   }
   const commit = () => dirty && flush();
   function flush() {
@@ -99,14 +95,15 @@ globalThis.PebbleStore = (() => {
   return {
     init,
     set,
-    replace,
+    replace: (value) => edit(value, true),
     commit,
     togglePanic,
-    onChange: (fn) => (listeners.add(fn), () => listeners.delete(fn)),
-    onStatus: (fn) => (
-      statusListeners.add(fn),
-      () => statusListeners.delete(fn)
-    ),
+    onChange(fn) {
+      onChange = fn;
+    },
+    onStatus(fn) {
+      onStatus = fn;
+    },
     get prefs() {
       return prefs;
     },

@@ -16,24 +16,14 @@
   --wab-blur: 8px;
 }
 
-/* Master Kill Switch: when html.wab-off, lift all feature effects.
+/* Lift item blur when Pebble is off or peeking.
    The custom properties inherit from the root, so no universal selector is
    needed here: keep the rule root-scoped so style resolution never matches
    a `*` rightmost compound on WhatsApp's constantly mutating DOM.
    Invariant: reveal() writes inline --wab-* only on a reveal owner, and
    clearReveal() removes them in the same task that adds wab-off/wab-peek,
    so no inline value can escape the kill switch. */
-html.wab-off {
-  --wab-text-clip: 0px !important;
-  --wab-reveal: 0 !important;
-  --wab-duration: 0s !important;
-  --wab-delay: 0s !important;
-}
-
-/* ---------- Pebble reveal ----------
-   When Pebble reveals content, html.wab-peek sets --wab-reveal to 0
-   globally (root-scoped for the same reason as wab-off), forcing all blur
-   calculations to (strength * 0) = 0px instantly, with zero latency. */
+html.wab-off,
 html.wab-peek {
   --wab-text-clip: 0px !important;
   --wab-reveal: 0 !important;
@@ -42,7 +32,7 @@ html.wab-peek {
 }
 
 /* ---------- Shared reveal timing pattern --------------------------
-   FEATURE RULES (in features/*.css) all use:
+   FEATURE RULES (in features.css) all use:
      filter: blur(calc(var(--wab-blur) * var(--wab-reveal, 1)));
      transition: filter var(--wab-duration, 0.05s) var(--wab-delay, 0s);
    Asymmetric BY DESIGN (CSS Transitions reads timing from the

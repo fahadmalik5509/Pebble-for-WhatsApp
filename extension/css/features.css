@@ -1,0 +1,312 @@
+/* Each protected surface uses the same blur and reveal timing. */
+/* Messages */
+html:not(.wab-off-messages-text) [data-testid="msg-container"] [data-testid~="selectable-text"],
+html:not(.wab-off-messages-text) [data-testid="msg-container"] span.selectable-text,
+html:not(.wab-off-messages-text) [data-testid*="poll"] [data-testid~="selectable-text"],
+
+html:not(.wab-off-messages-senders) span[data-testid="author"],
+
+html:not(.wab-off-messages-cards) [data-testid*="contact-card"] [dir="auto"],
+html:not(.wab-off-messages-cards) [data-testid*="vcard"] [dir="auto"]:not([data-testid="msg-meta"] *),
+
+html:not(.wab-off-messages-cards)
+  [data-testid*="vcard"]
+  :is(img, svg:has(foreignObject), svg:has(image)),
+
+html:not(.wab-off-messages-reply) [data-testid="conversation-compose-box"] [data-testid*="quote"] [data-testid~="selectable-text"],
+html:not(.wab-off-messages-reply) [data-testid="conversation-compose-box"] [data-testid*="quote"] span[dir="auto"],
+html:not(.wab-off-messages-reply) [data-testid="quoted-message"],
+
+html:not(.wab-off-messages-status) [data-testid="status-caption-text"],
+html:not(.wab-off-messages-text) [data-testid~="image-caption"],
+
+html:not(.wab-off-messages-text) [data-testid="conversation-subheader"],
+
+/* Previews */
+html:not(.wab-off-previews)
+  [data-testid="cell-frame-secondary"]
+  > :first-child:not([role="gridcell"]),
+
+/* Names */
+html:not(.wab-off-names-header) #main header:not(:has([data-testid="you-label"])):not(:has([data-testid*="yourself"])):not(:has(span[title*="(You)"])) [dir="auto"]:not(span[title*=":"]),
+
+html:not(.wab-off-names-list) div[role="row"] [data-testid="cell-frame-title"],
+html:not(.wab-off-names-list) [data-testid="cell-frame-container"] [data-testid="cell-frame-title"],
+html:not(.wab-off-names-list) div[role="dialog"] [role="listitem"]:not(:has([data-testid="message-yourself-row"])) [data-testid="cell-frame-title"],
+html:not(.wab-off-names-list) div[role="dialog"] [role="listitem"]:not(:has([data-testid="message-yourself-row"])) span[title]:not([data-testid="cell-frame-title"] *),
+html:not(.wab-off-names-list) div[role="dialog"] [role="row"]:not(:has([data-testid="message-yourself-row"])) span[title]:not([data-testid="cell-frame-title"] *),
+html:not(.wab-off-names-list) #pane-side div[role="row"] > div > div[role="gridcell"] > div:last-child > div:first-child span:not([data-testid="cell-frame-title"] *),
+
+html:not(.wab-off-names-info) [data-testid="drawer-right"] [data-testid~="contact-info-subtitle"],
+html:not(.wab-off-names-info) [data-testid="chat-info-drawer"] span.selectable-text,
+html:not(.wab-off-names-info) [data-testid="drawer-right"] [data-testid="section-about"] span.selectable-text,
+
+html:not(.wab-off-names-list)
+  [data-testid="status-row-cell"]:not(:has([data-testid="my-status"]))
+  [data-testid="cell-frame-title"],
+html:not(.wab-off-names-list)
+  [data-testid="status-row-cell"]:not(:has([data-testid="my-status"]))
+  [data-testid="cell-frame-title"] *,
+
+html:not(.wab-off-names-header) #main header :is([data-testid="selectable-text"], span.selectable-text),
+
+html:not(.wab-off-names-header)
+  [data-testid="status-player-uie"]
+  [data-testid="status-player-contact-name"]
+  span[dir="auto"],
+
+html:not(.wab-off-names-info) [data-testid="li-block"] span[dir="auto"],
+html:not(.wab-off-names-info) [data-testid="li-report-spam"] span[dir="auto"],
+
+html:not(.wab-off-names-list)
+  [data-testid="media-hub-modal"]
+  [data-testid="media-canvas"]
+  span[dir="auto"],
+
+/* Pics */
+html:not(.wab-off-pics-list) #pane-side div[role="row"]:not(:has([data-testid="message-yourself-row"])) img[alt]:not([data-testid]):not([data-plain-text]):not([class*="emoji"]),
+html:not(.wab-off-pics-list) div[role="dialog"] [role="listitem"]:not(:has([data-testid="message-yourself-row"])) img[alt]:not([data-testid]):not([data-plain-text]):not([class*="emoji"]),
+
+html:not(.wab-off-pics-header) #main header:not(:has([data-testid="you-label"])):not(:has([data-testid*="yourself"])):not(:has(span[title*="(You)"])) :is(img[alt]:not([data-testid]):not([data-plain-text]):not([class*="emoji"]), img[src*="whatsapp.net"], img[src^="blob:"]),
+
+html:not(.wab-off-pics-info) [data-testid="drawer-right"] svg:has(image),
+html:not(.wab-off-pics-info) [data-testid="drawer-right"] [data-testid="contact-info-header"] [style*="background-image"],
+html:not(.wab-off-pics-info) [data-testid="drawer-right"] img:not([data-testid="link-gallery-msg"] img):not([data-testid="document-thumb"] img):not([data-testid="image-thumb"] img):not([data-testid="media-canvas"] img):not([data-testid~="media-canvas-img"]):not([data-plain-text]):not([class*="emoji"]),
+
+html:not(.wab-off-pics-list)
+  #pane-side
+  div[role="row"]:not(:has([data-testid="message-yourself-row"]))
+  :is(svg:has(foreignObject), svg:has(image)),
+html:not(.wab-off-pics-list)
+  div[role="dialog"]
+  [role="listitem"]:not(:has([data-testid="message-yourself-row"]))
+  :is(svg:has(foreignObject), svg:has(image)),
+
+html:not(.wab-off-pics-header)
+  #main
+  header:not(:has([data-testid="you-label"])):not(:has([data-testid*="yourself"])):not(:has(span[title*="(You)"]))
+  :is(svg:has(foreignObject), svg:has(image)),
+
+html:not(.wab-off-pics-header)
+  [data-testid="status-player-uie"]
+  [style*="--x-height: 40px"][style*="--x-width: 40px"]
+  :is(img, svg:has(image), svg:has(foreignObject)),
+
+html:not(.wab-off-pics-header)
+  [data-testid="media-viewer-modal"]
+  [data-testid="cell-frame-container"]
+  :is(img, svg:has(image), [style*="background-image"][style*="url("]),
+
+/* Media */
+html:not(.wab-off-media-photos) [data-testid="msg-container"] :is(
+  [data-testid~="image-placeholder"], [data-testid~="image-thumb"],
+  [data-testid~="quoted-message"]
+) :is(img, canvas),
+
+html:not(.wab-off-media-videos) [data-testid="msg-container"] :is(
+  [data-testid~="video-content"], [data-testid~="image-thumb-gif"]
+) :is(img, canvas),
+html:not(.wab-off-media-videos) [data-testid="msg-container"] [style*="background-image"][style*="url("]:not(:has(*)):not(:where(
+  [data-testid~="document-thumb"], [data-testid~="document-thumb"] *,
+  [data-testid~="link-preview-container"], [data-testid~="link-preview-container"] *,
+  [data-testid~="shared_location_map_image"] *
+)),
+html:not(.wab-off-media-videos) [data-testid="msg-container"] video,
+
+html:not(.wab-off-media-stickers) [data-testid="msg-container"] [data-testid~="sticker-container"] :is(img, canvas),
+
+html:not(.wab-off-media-maps) [data-testid="msg-container"] [data-testid="shared_location_map_image"],
+
+html:not(.wab-off-media-viewer) [data-testid~="media-canvas-img"],
+html:not(.wab-off-media-viewer) [data-testid="media-canvas"] img:not([data-testid~="media-canvas-img"] img),
+html:not(.wab-off-media-viewer) [data-testid="media-viewer-modal"] :is(
+  [data-testid~="media-zoomable"], [data-testid~="media-image"],
+  [data-testid~="media-video"], [data-testid~="media-gif"]
+) :is(img, canvas),
+html:not(.wab-off-media-viewer) [data-testid="media-viewer-modal"] video,
+html:not(.wab-off-media-viewer) [data-testid="media-viewer-modal"] :is(
+  [data-testid~="media-zoomable"], [data-testid~="media-image"],
+  [data-testid~="media-video"], [data-testid~="media-gif"]
+) [style*="background-image"][style*="url("]:not(:has(*)),
+
+html:not(.wab-off-media-voice)
+  [data-testid="msg-container"]
+  :is(
+    [aria-label="Voice message"],
+    [aria-label="Play voice message"],
+    [aria-label="Pause voice message"],
+    [aria-label="Download voice message"],
+    [aria-label="Voice note progress slider"],
+    [aria-label="Audio playback"],
+    button[aria-label^="Change playback speed"],
+    audio
+  ),
+html:not(.wab-off-media-voice)
+  [data-testid="msg-container"]:has(
+    :is([aria-label="Audio playback"], [aria-label="Voice note progress slider"])
+  )
+  div[aria-hidden="true"]:not(:empty),
+
+html:not(.wab-off-media-status)
+  [data-testid="status-player-uie"]
+  :is(
+    [data-testid="status-image"],
+    [data-testid="status-image-thumbnail"],
+    [data-testid="media-url-provider"]
+  )
+  :is(img, video),
+html:not(.wab-off-media-status)
+  [data-testid="status-player-uie"]
+  :is(
+    [data-testid="status-image"],
+    [data-testid="status-image-thumbnail"],
+    [data-testid="media-url-provider"]
+  )
+  [style*="background-image"][style*="url("]:not(:has(*)),
+html:not(.wab-off-media-status)
+  [data-testid="status-row-cell"]
+  [data-testid="status-thumbnail"]
+  :is(img, [style*="background-image"][style*="url("]),
+
+/* Links */
+html:not(.wab-off-links-previews) :is([data-testid="link-preview-container"], [data-testid="link-preview-no-thumb"]) :is([data-testid="link-preview-title"], [data-testid="url-element"], [data-testid="link-description"]),
+
+html:not(.wab-off-links-inline) [data-testid="msg-container"] a[href],
+
+html:not(.wab-off-links-gallery)
+  [data-testid="drawer-right"]
+  [data-testid="link-gallery-msg"]:not([data-testid="media-gallery-drawer"] *)
+  > div:last-child,
+
+html:not(.wab-off-links-previews)
+  [data-testid="link-preview-container"]
+  :is(img, canvas, [style*="background-image"][style*="url("]:not(:has(*))):not(
+    :is([data-testid~="image-thumb"], [data-testid~="image-placeholder"]) *
+  ),
+
+html:not(.wab-off-links-gallery)
+  [data-testid="media-hub-list-row"]
+  [data-testid="link-description"],
+
+/* Docs */
+html:not(.wab-off-docs-chat) [data-testid="msg-container"] [data-testid*="document"],
+
+html:not(.wab-off-docs-gallery)
+  [data-testid="drawer-right"]
+  [data-testid="document-thumb"]:not([data-testid="media-gallery-drawer"] *) {
+  filter: blur(calc(var(--wab-blur) * var(--wab-reveal)));
+  transition: filter var(--wab-duration) var(--wab-delay);
+}
+
+html:not(.wab-off-docs-chat)
+  [data-testid="msg-container"]
+  [data-testid*="document"]
+  [data-testid*="document"] {
+  filter: none;
+}
+
+html:not(.wab-off-docs-gallery)
+  [data-testid="media-hub-list-row"]
+  [role="button"][title]:has([data-testid="ms-office-doc"])
+  > div,
+
+/* Input */
+html:not(.wab-off-input-chat)
+  #main
+  div[data-testid="conversation-compose-box-input"],
+html:not(.wab-off-input-chat)
+  footer
+  div[data-testid="conversation-compose-box-input"],
+html:not(.wab-off-input-chat)
+  #main
+  footer
+  [contenteditable="true"],
+
+html:not(.wab-off-input-search)
+  #side
+  [data-testid="chat-list-search-container"]
+  input:not(:placeholder-shown),
+html:not(.wab-off-input-search)
+  #side
+  input[role="textbox"]:not(:placeholder-shown),
+html:not(.wab-off-input-search)
+  #side
+  [data-testid="chat-list-search-container"]
+  [contenteditable="true"]:not(:empty),
+html:not(.wab-off-input-search)
+  [data-testid="drawer-right"]
+  input:not(:placeholder-shown),
+html:not(.wab-off-input-search)
+  div[role="dialog"]
+  input:not(:placeholder-shown),
+
+html:not(.wab-off-input-chat) [data-testid="media-caption-input-container"],
+html:not(.wab-off-input-chat) [data-testid="edit-message-composer"],
+html:not(.wab-off-input-chat) [data-testid^="poll-question-input"],
+html:not(.wab-off-input-chat) [data-testid^="poll-option-input"],
+html:not(.wab-off-input-chat)
+  [data-testid="status-player-uie"]
+  [contenteditable="true"] {
+  filter: blur(calc(var(--wab-blur) * var(--wab-reveal)));
+  transition: filter var(--wab-duration) var(--wab-delay);
+}
+
+/* These labels and self-identities stay readable even when their parent feature is on. */
+html:not(.wab-off-messages-text)
+  :is([data-testid~="selectable-text"], span.selectable-text)
+  :is([data-testid~="selectable-text"], span.selectable-text, a[href]),
+
+html.wab-off-messages-out:not(.wab-off-messages-text)
+  .message-out
+  :is([data-testid~="selectable-text"], span.selectable-text),
+
+html:not(.wab-off-previews)
+  :is(
+    [data-testid="status-row-cell"],
+    [data-testid="media-viewer-modal"],
+    [data-testid="status-player-uie"]
+  )
+  [data-testid="cell-frame-secondary"]
+  > :first-child,
+
+html:not(.wab-off-previews)
+  [data-testid="drawer-right"]:has([data-testid="msg-container"])
+  [data-testid="cell-frame-secondary"]
+  > :first-child,
+
+html:not(.wab-off-previews)
+  [data-testid="calls-drawer"]
+  [data-testid="cell-frame-secondary"]
+  > :first-child,
+
+[data-testid="message-yourself-row"] [data-testid="cell-frame-title"],
+[data-testid="message-yourself-row"] [data-testid="cell-frame-title"] *,
+
+html:not(.wab-off-names-list) [data-testid="chatlist-panel-archived-button"] [data-testid="cell-frame-title"],
+html:not(.wab-off-names-list) [data-testid="chatlist-panel-archived-button"] [data-testid="cell-frame-title"] *,
+
+[data-testid="drawer-right"]
+  [data-testid~="contact-info-subtitle"]:has(+ [data-testid="you-label"]),
+
+[data-testid="drawer-right"]:has(
+    [data-testid~="contact-info-subtitle"] + [data-testid="you-label"]
+  )
+  svg:has(image) {
+  filter: none !important;
+}
+
+/* Preserve message clipping and the sticker geometry used while sticker blur is enabled. */
+html:not(.wab-off-messages-text)
+  [data-testid="msg-container"]
+  :is(div, span):has(
+    > :is([data-testid~="selectable-text"], span.selectable-text)
+  ) {
+  overflow: clip !important;
+  overflow-clip-margin: var(--wab-text-clip, var(--wab-msg-halo, 9px));
+}
+
+html:not(.wab-off, .wab-off-media-stickers)
+  [data-testid="msg-container"]
+  :is([data-testid="sticker-container"] :is(img, canvas), img[alt*="Sticker" i]) {
+  border-radius: 0 !important;
+}
